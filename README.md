@@ -56,8 +56,11 @@ am-studio
 ## Recommended Model Settings
 
 | Model | Mode | Steps | CFG Scale | Notes |
-| :
----
+
+| :--- | :--- | :---: | :---: | :--- |
+| **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Edit Photo / Text | `4–6` | `1.0` | Best for instruction-based photo restoration & editing |
+| **FLUX.1-schnell (`Q4_K_S`)** | Text to Image | `4` | `1.0` | High photorealistic detail |
+| **SDXL-Turbo 1.0 (`fp16`)** | Text / `img2img` | `4` | `1.0–1.5` | Ultra-fast generation, supports negative prompts |
 
 --- | :--- | :---: | :---: | :--- |
 | **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Edit Photo / Text | `4–6` | `1.0` | Best for instruction-based photo restoration & editing |
