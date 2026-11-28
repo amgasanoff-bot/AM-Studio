@@ -2,10 +2,6 @@
 
 # AM-Studio (`v0.3.0-alpha`)
 
-![Platform](https://shields.io)
-![Backend](https://shields.io)
-![UI](https://shields.io)
-![License](https://shields.io)
 
 **AM-Studio** — лёгкое нативное десктопное приложение для Linux (Debian / Ubuntu / Kubuntu) для локальной генерации и редактирования изображений через **Vulkan** без Python-зависимостей PyTorch/CUDA и сложной ручной сборки.
 

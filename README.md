@@ -2,10 +2,6 @@
 
 # AM-Studio (`v0.3.0-alpha`)
 
-![Platform](https://shields.io)
-![Backend](https://shields.io)
-![UI](https://shields.io)
-![License](https://shields.io)
 
 **AM-Studio** is a lightweight native Linux desktop GUI (Debian / Ubuntu / Kubuntu) for local image generation and photo editing/restoration powered by **Vulkan** — with zero PyTorch/CUDA bloat or manual C++ compilation required.
 
