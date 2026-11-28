@@ -1,0 +1,5 @@
+*.deb
+*.bak
+__pycache__/
+pkg/
+sd-cli

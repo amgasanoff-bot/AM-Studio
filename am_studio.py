@@ -1,0 +1,1056 @@
+from presets import PRESETS, get_preset_titles
+from i18n import tr, get_lang, set_lang
+from model_manager import ModelManagerDialog
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+AM-Studio  v0.3.0-alpha
+=======================
+Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
+в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
+stable-diffusion.cpp (sd-cli, Vulkan).
+
+Требования:
+    - Python 3.9+
+    - PyQt6
+    - исполняемый файл sd-cli (stable-diffusion.cpp)
+
+Запуск:
+    python3 am_studio.py
+"""
+
+import os
+import sys
+import re
+import datetime
+
+from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6.QtCore import Qt, QProcess
+from PyQt6.QtGui import QDesktopServices, QPixmap
+from PyQt6.QtCore import QUrl
+
+
+# ----------------------------------------------------------------------------
+# Путь / константы
+# ----------------------------------------------------------------------------
+APP_NAME = "AM-Studio"
+APP_VERSION = "0.3.0-alpha"
+
+HOME = os.path.expanduser("~")
+AM_DIR = os.path.join(HOME, "AM-Studio")
+MODELS_DIR = os.path.join(AM_DIR, "models")
+COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
+OUTPUTS_DIR = os.path.join(AM_DIR, "outputs")
+
+MODEL_EXTS = (".gguf", ".safetensors")
+COMPONENT_EXTS = (".gguf", ".safetensors", ".bin")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+RESOLUTIONS = [
+    ("1024x1024 (1:1)", 1024, 1024),
+    ("1216x832 (16:9)", 1216, 832),
+    ("832x1216 (9:16)", 832, 1216),
+    ("768x768 (Быстрый)", 768, 768),
+]
+
+
+def ensure_dirs() -> None:
+    """Автоматически создаёт рабочую структуру папок пользователя."""
+    for d in (AM_DIR, MODELS_DIR, COMPONENTS_DIR, OUTPUTS_DIR):
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError as exc:  # pragma: no cover
+            print(f"[AM-Studio] Не удалось создать папку {d}: {exc}", file=sys.stderr)
+
+
+def find_sd_cli() -> str | None:
+    """Поиск исполняемого файла sd-cli в порядке приоритета."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        "/usr/lib/am-studio/sd-cli",
+        os.path.join(here, "sd-cli"),
+        os.path.join(HOME, "am-studio-src", "stable-diffusion.cpp", "build", "bin", "sd-cli"),
+    ]
+    for cand in candidates:
+        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def list_files(directory: str, exts: tuple) -> list[str]:
+    """Список файлов с заданными расширениями, отсортированный по имени."""
+    if not os.path.isdir(directory):
+        return []
+    out = []
+    for name in os.listdir(directory):
+        full = os.path.join(directory, name)
+        if os.path.isfile(full) and name.lower().endswith(exts):
+            out.append(full)
+    out.sort(key=lambda p: os.path.basename(p).lower())
+    return out
+
+
+def ts_filename(prefix: str = "am") -> str:
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    return os.path.join(OUTPUTS_DIR, f"{prefix}_{stamp}.png")
+
+
+# ----------------------------------------------------------------------------
+# Сворачиваемый блок (для "Компоненты" и "Логи")
+# ----------------------------------------------------------------------------
+
+def ask_yes_no(parent, title: str, text: str) -> bool:
+    dlg = QtWidgets.QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setMinimumWidth(360)
+    lay = QtWidgets.QVBoxLayout(dlg)
+    lay.setSpacing(14)
+    lbl = QtWidgets.QLabel(text)
+    lbl.setWordWrap(True)
+    lay.addWidget(lbl)
+    row = QtWidgets.QHBoxLayout()
+    row.addStretch(1)
+    btn_no = QtWidgets.QPushButton("Нет")
+    btn_yes = QtWidgets.QPushButton("Да")
+    btn_yes.setObjectName("primaryBtn")
+    for b in (btn_no, btn_yes):
+        b.setMinimumSize(88, 32)
+    btn_no.clicked.connect(dlg.reject)
+    btn_yes.clicked.connect(dlg.accept)
+    row.addWidget(btn_no)
+    row.addWidget(btn_yes)
+    lay.addLayout(row)
+    return dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted
+
+class Collapsible(QtWidgets.QWidget):
+    def __init__(self, title: str, parent=None, expanded: bool = False):
+        super().__init__(parent)
+        self.title = title
+        self.setObjectName("collapsible")
+
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self.header = QtWidgets.QToolButton()
+        self.header.setObjectName("collapsibleHeader")
+        self.header.setCheckable(True)
+        self.header.setChecked(expanded)
+        self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.header.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
+                                  QtWidgets.QSizePolicy.Policy.Fixed)
+        self.header.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self.container = QtWidgets.QWidget()
+        self.content_layout = QtWidgets.QVBoxLayout(self.container)
+        self.content_layout.setContentsMargins(4, 8, 4, 8)
+        self.content_layout.setSpacing(8)
+
+        outer.addWidget(self.header)
+        outer.addWidget(self.container)
+
+        self.header.toggled.connect(self._on_toggled)
+        self._apply_text(expanded)
+        self.container.setVisible(expanded)
+
+    def _apply_text(self, on: bool) -> None:
+        arrow = "▾" if on else "▸"
+        self.header.setText(f" {arrow}  {self.title}")
+
+    def _on_toggled(self, on: bool) -> None:
+        self._apply_text(on)
+        self.container.setVisible(on)
+
+    def add_widget(self, w: QtWidgets.QWidget) -> None:
+        self.content_layout.addWidget(w)
+
+
+# ----------------------------------------------------------------------------
+# Главное окно
+# ----------------------------------------------------------------------------
+class ArrowComboBox(QtWidgets.QComboBox):
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.width() - 26, 2, 24, self.height() - 4, QtGui.QColor("#22252a"))
+        painter.setPen(QtGui.QColor("#c0c4cc"))
+        painter.drawText(QtCore.QRect(self.width() - 26, 0, 22, self.height()), Qt.AlignmentFlag.AlignCenter, "▾")
+        painter.end()
+
+class MainWindow(QtWidgets.QMainWindow):
+    def _auto_select_components(self):
+        model_name = self.model_combo.currentText().lower()
+        def pick(cb, must_have, exclude=""):
+            for i in range(cb.count()):
+                t = cb.itemText(i).lower()
+                if must_have in t and (not exclude or exclude not in t):
+                    cb.setCurrentIndex(i)
+                    return
+        if "flux1" in model_name or "flux.1" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "ae.safetensors")
+            pick(self.clip_combo, "clip_l")
+            pick(self.llm_combo, "t5xxl")
+        elif "fibo2" in model_name:
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3", "mmproj")
+            pick(self.llmvision_combo, "mmproj")
+        elif "flux1" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo): cb.setCurrentIndex(0)
+            pick(self.vae_combo, "ae.safetensors")
+            pick(self.clip_combo, "clip_l")
+            pick(self.llm_combo, "t5xxl")
+        else:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+    def __init__(self):
+        super().__init__()
+        ensure_dirs()
+
+        self.sd_cli = find_sd_cli()
+        self.input_image_path: str | None = None
+        self.current_image_path: str | None = None
+        self.current_pixmap: QPixmap | None = None
+        self._progress_done = False
+
+        self.setAcceptDrops(True)
+        self.setWindowTitle(f"{APP_NAME}  {APP_VERSION}")
+        self.resize(1280, 800)
+
+        self._build_ui()
+        self.refresh_models()
+        self.refresh_components()
+        self._auto_select_components()
+        self.refresh_gallery()
+
+        if not self.sd_cli:
+            self.statusBar().showMessage(
+                "⚠ Исполняемый файл sd-cli не найден. Установите stable-diffusion.cpp "
+                "или положите sd-cli рядом со скриптом.", 8000)
+        else:
+            self.statusBar().showMessage(f"Движок: {self.sd_cli}" if get_lang() == "ru" else f"Backend: {self.sd_cli}")
+
+        for cb in (self.model_combo, self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo, self.res_combo):
+            cb.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(18)
+        self.model_combo.currentIndexChanged.connect(self._auto_select_components)
+        self._apply_placeholder()
+
+    # ------------------------------------------------------------------ UI --
+    def _build_ui(self) -> None:
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        root = QtWidgets.QHBoxLayout(central)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(10)
+
+        root.addWidget(self._build_left_panel())
+        root.addWidget(self._build_center(), stretch=1)
+        root.addWidget(self._build_right_panel())
+
+    def _row(self, *widgets) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        for x in widgets:
+            lay.addWidget(x)
+        return w
+
+    def _label(self, text: str, obj: str = "") -> QtWidgets.QLabel:
+        l = QtWidgets.QLabel(text)
+        if obj:
+            l.setObjectName(obj)
+        return l
+
+    def _build_left_panel(self) -> QtWidgets.QWidget:
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedWidth(360)
+
+        body = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(body)
+        v.setContentsMargins(4, 4, 4, 4)
+        v.setSpacing(12)
+
+        # --- Заголовок ---
+        head = QtWidgets.QLabel(f"  {APP_NAME}  ·  {APP_VERSION}")
+        head.setObjectName("appTitle")
+        self.lang_btn = self._btn(get_lang().upper(), self.toggle_lang)
+        self.lang_btn.setFixedSize(48, 28)
+        self.lang_btn.setStyleSheet("padding: 0px; font-weight: bold;")
+        self.lang_btn.setToolTip("Switch language / Сменить язык (RU/EN)")
+        help_btn = self._btn("?", self.show_about)
+        help_btn.setFixedSize(30, 28)
+        help_btn.setStyleSheet("padding: 0px; font-weight: bold;")
+        help_btn.setToolTip("Help / Справка")
+        v.addWidget(self._row(head, self.lang_btn, help_btn))
+
+        # --- Модель ---
+        v.addWidget(self._label("ОСНОВНАЯ МОДЕЛЬ" if get_lang() == "ru" else "BASE MODEL", "groupTitle"))
+        self.model_combo = ArrowComboBox()
+        self.model_combo.setMinimumHeight(30)
+        v.addWidget(self.model_combo)
+        dl_b = self._btn(tr("dl_models"), self.open_model_manager)
+        dl_b.setObjectName("primaryBtn")
+        v.addWidget(dl_b)
+        self.models_hint = QtWidgets.QLabel("")
+        self.models_hint.setObjectName("hint")
+        self.models_hint.setWordWrap(True)
+        v.addWidget(self.models_hint)
+        v.addWidget(self._row(self._btn(tr("refresh"), self.refresh_models),
+                              self._btn(tr("open_models"), self.open_models_dir)))
+
+        # --- Режим ---
+        v.addWidget(self._label("РЕЖИМ" if get_lang() == "ru" else "MODE", "groupTitle"))
+        self.mode_group = QtWidgets.QButtonGroup(self)
+        self.mode_group.setExclusive(True)
+        self.btn_txt = self._btn(tr("txt2img"))
+        self.btn_txt.setCheckable(True)
+        self.btn_edit = self._btn(tr("img2img"))
+        self.btn_edit.setCheckable(True)
+        self.btn_txt.setChecked(True)
+        self.btn_txt.clicked.connect(lambda: self.set_mode(False))
+        self.btn_edit.clicked.connect(lambda: self.set_mode(True))
+        self.mode_group.addButton(self.btn_txt)
+        self.mode_group.addButton(self.btn_edit)
+        v.addWidget(self._row(self.btn_txt, self.btn_edit))
+
+        # --- Блок tr("img2img") ---
+        self.edit_block = QtWidgets.QWidget()
+        ev = QtWidgets.QVBoxLayout(self.edit_block)
+        ev.setContentsMargins(0, 4, 0, 0)
+        ev.setSpacing(8)
+        self.input_label = QtWidgets.QLabel("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
+        self.input_label.setObjectName("hint")
+        self.input_label.setWordWrap(True)
+        ev.addWidget(self.input_label)
+        ev.addWidget(self._btn(tr("choose_photo"), self.choose_input_image))
+        ev.addWidget(self._label("ПРЕСЕТЫ" if get_lang() == "ru" else "PRESETS", "groupTitle"))
+        self.preset_combo = ArrowComboBox()
+        self.preset_combo.addItems(get_preset_titles())
+        self.preset_combo.currentIndexChanged.connect(self._apply_preset)
+        ev.addWidget(self.preset_combo)
+        self.strength_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.strength_slider.setRange(1, 10)
+        self.strength_slider.setValue(5)
+        self.strength_slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
+        self.strength_val = self._label("0.50", "sliderValue")
+        self.strength_slider.valueChanged.connect(
+            lambda i: self.strength_val.setText(f"{i/10:.2f}"))
+        self.strength_widget = QtWidgets.QWidget()
+        sl = QtWidgets.QHBoxLayout(self.strength_widget)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(self._label("Strength", ""))
+        sl.addWidget(self.strength_slider, 1)
+        sl.addWidget(self.strength_val)
+        ev.addWidget(self.strength_widget)
+        self.edit_block.setVisible(False)
+        if hasattr(self, "strength_widget"):
+            m = self.model_combo.currentText().lower()
+            self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
+        v.addWidget(self.edit_block)
+
+
+
+        # --- Промпт ---
+        v.addWidget(self._label(tr("prompt"), "groupTitle"))
+        self.prompt_edit = QtWidgets.QTextEdit()
+        self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
+        self.prompt_edit.setMinimumHeight(90)
+        v.addWidget(self.prompt_edit)
+
+        v.addWidget(self._label(tr("neg_prompt"), "groupTitle"))
+        self.neg_prompt_edit = QtWidgets.QLineEdit()
+        self.neg_prompt_edit.setPlaceholderText("blurry, low quality, sepia, artifacts…")
+        self.neg_prompt_edit.setMinimumHeight(30)
+        v.addWidget(self.neg_prompt_edit)
+
+        # --- Компоненты (сворачиваемый) ---
+        self.components_box = Collapsible("Компоненты  (Fibo 2.0 / FLUX / SD3)" if get_lang() == "ru" else "Components  (Fibo 2.0 / FLUX / SD3)",
+                                         expanded=False)
+        for label, attr in (
+            ("VAE", "vae_combo"),
+            ("CLIP-L", "clip_combo"),
+            ("T5-XXL / LLM", "llm_combo"),
+            ("Vision Projector", "llmvision_combo"),
+        ):
+            combo = ArrowComboBox()
+            combo.setMinimumHeight(28)
+            combo.addItem("Не выбрано", None)
+            setattr(self, attr, combo)
+            self.components_box.add_widget(
+                self._row(self._label(label), combo))
+        v.addWidget(self.components_box)
+
+        # --- Разрешение ---
+        v.addWidget(self._label("РАЗРЕШЕНИЕ" if get_lang() == "ru" else "RESOLUTION", "groupTitle"))
+        self.res_combo = ArrowComboBox()
+        self.res_combo.setMinimumHeight(30)
+        for text, w, h in RESOLUTIONS:
+            self.res_combo.addItem(text, (w, h))
+        self.res_combo.setCurrentIndex(0)
+        v.addWidget(self.res_combo)
+
+        # --- Шаги ---
+        self.steps_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.steps_slider.setRange(1, 30)
+        self.steps_slider.setValue(4)
+        self.steps_slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
+        self.steps_val = self._label("4", "sliderValue")
+        self.steps_slider.valueChanged.connect(lambda i: self.steps_val.setText(str(i)))
+        v.addWidget(self._row(self._label("Steps", ""), self.steps_slider, self.steps_val))
+
+        # --- CFG ---
+        self.cfg_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.cfg_slider.setRange(10, 100)
+        self.cfg_slider.setValue(15)
+        self.cfg_slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
+        self.cfg_val = self._label("1.5", "sliderValue")
+        self.cfg_slider.valueChanged.connect(lambda i: self.cfg_val.setText(f"{i/10:.1f}"))
+        v.addWidget(self._row(self._label("CFG Scale", ""), self.cfg_slider, self.cfg_val))
+
+        # --- Генерация ---
+        self.generate_btn = self._btn(tr("generate"), self.on_generate)
+        self.generate_btn.setObjectName("primaryBtn")
+        self.generate_btn.setMinimumHeight(40)
+        self.cancel_btn = self._btn(tr("cancel"), self.on_cancel)
+        self.cancel_btn.setEnabled(False)
+        v.addWidget(self.generate_btn)
+        v.addWidget(self.cancel_btn)
+
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setFormat("%p%")
+        self.progress.setMinimumHeight(20)
+        v.addWidget(self.progress)
+
+        # --- Логи (сворачиваемый) ---
+        self.logs_box = Collapsible("Логи  sd-cli", expanded=False)
+        self.log_view = QtWidgets.QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumHeight(160)
+        self.log_view.setObjectName("logView")
+        self.logs_box.add_widget(self.log_view)
+        v.addWidget(self.logs_box)
+
+        v.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _build_center(self) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+
+        self.center_title = QtWidgets.QLabel(tr("preview"))
+        self.center_title.setObjectName("centerTitle")
+        v.addWidget(self.center_title)
+
+        self.image_view = QtWidgets.QLabel("Изображение появится здесь после генерации")
+        self.image_view.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_view.setObjectName("imageView")
+        self.image_view.setMinimumSize(360, 360)
+        self.image_view.setWordWrap(True)
+        self.image_view.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
+                                     QtWidgets.QSizePolicy.Policy.Expanding)
+        v.addWidget(self.image_view, stretch=1)
+
+        self.save_btn = self._btn(tr("save_as"), self.save_as)
+        self.save_btn.setEnabled(False)
+        self.del_btn = self._btn(tr("delete"), self.delete_current_image)
+        self.del_btn.setEnabled(False)
+        v.addWidget(self._row(self.save_btn, self.del_btn))
+        return w
+
+        return scroll
+
+    def _build_right_panel(self) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        v.addWidget(self._label("ЛЕНТА (OUTPUTS)" if get_lang() == "ru" else "GALLERY (OUTPUTS)", "groupTitle"))
+
+        self.gallery = QtWidgets.QListWidget()
+        self.gallery.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
+        self.gallery.setIconSize(QtCore.QSize(96, 96))
+        self.gallery.setResizeMode(QtWidgets.QListView.ResizeMode.Adjust)
+        self.gallery.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+        self.gallery.setSpacing(6)
+        self.gallery.setUniformItemSizes(True)
+        self.gallery.itemClicked.connect(self._on_gallery_clicked)
+        self.gallery.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.gallery.customContextMenuRequested.connect(self._on_gallery_menu)
+        del_act = QtGui.QAction(tr("delete"), self.gallery)
+        del_act.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
+        del_act.triggered.connect(self._delete_selected_gallery_item)
+        self.gallery.addAction(del_act)
+        v.addWidget(self.gallery, stretch=1)
+
+        wrap = QtWidgets.QWidget()
+        wrap.setMaximumWidth(150)
+        wrap.setMinimumWidth(120)
+        return w
+
+    # ---------------------------------------------------------------- helpers
+    def _btn(self, text: str, slot=None) -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(text)
+        b.setMinimumHeight(28)
+        if slot is not None:
+            b.clicked.connect(slot)
+        return b
+
+    # -------------------------------------------------------------- модели ---
+    def refresh_models(self) -> None:
+        current = self.model_combo.currentData()
+        files = list_files(MODELS_DIR, MODEL_EXTS)
+        self.model_combo.clear()
+        for f in files:
+            self.model_combo.addItem(os.path.basename(f), f)
+        if current:
+            idx = self.model_combo.findData(current)
+            if idx >= 0:
+                self.model_combo.setCurrentIndex(idx)
+        if files:
+            self.models_hint.setText("")
+        else:
+            self.models_hint.setText(
+                f"Модели не найдены. Положите файл .gguf или .safetensors в:\n{MODELS_DIR}")
+
+    def refresh_components(self) -> None:
+        files = list_files(COMPONENTS_DIR, COMPONENT_EXTS)
+        for attr in ("vae_combo", "clip_combo", "llm_combo", "llmvision_combo"):
+            combo = getattr(self, attr)
+            current = combo.currentData()
+            combo.clear()
+            combo.addItem("Не выбрано", None)
+            for f in files:
+                combo.addItem(os.path.basename(f), f)
+            if current:
+                idx = combo.findData(current)
+                if idx >= 0:
+                    combo.setCurrentIndex(idx)
+
+    def open_models_dir(self) -> None:
+        ensure_dirs()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(MODELS_DIR))
+
+    # ---------------------------------------------------------------- режим --
+    def set_mode(self, edit: bool) -> None:
+        self.edit_block.setVisible(edit)
+        if hasattr(self, "strength_widget"):
+            m = self.model_combo.currentText().lower()
+            self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
+        if edit:
+            self.input_image_path = None
+            self.input_label.setText("Фото не выбрано  (можно перетащить файл в окно)")
+            self.center_title.setText("Режим: Редактировать фото" if get_lang() == "ru" else "Mode: Edit Photo")
+        else:
+            self.center_title.setText("Режим: Создать по тексту" if get_lang() == "ru" else "Mode: Text to Image")
+
+    def choose_input_image(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Выберите исходное фото", os.path.expanduser("~"),
+            "Изображения (*.png *.jpg *.jpeg *.webp *.bmp);;Все файлы (*)"
+        )
+        if path:
+            self._set_input_image(path)
+
+    def _set_input_image(self, path: str) -> None:
+        if not os.path.isfile(path) or not path.lower().endswith(IMAGE_EXTS):
+            self.statusBar().showMessage("Не поддерживаемый файл изображения.", 4000)
+            return
+        if not self.btn_edit.isChecked():
+            self.btn_edit.setChecked(True)
+            self.edit_block.setVisible(True)
+            if hasattr(self, "strength_widget"):
+                m = self.model_combo.currentText().lower()
+                self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
+        self.input_image_path = path
+        self.input_label.setText(f"Выбрано: {os.path.basename(path)}")
+        self.display_image(path)
+        self.center_title.setText(f"Исходное фото: {os.path.basename(path)}")
+        self.statusBar().showMessage(f"Исходное фото: {os.path.basename(path)}")
+
+    # ------------------------------------------------------------ drag&drop --
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path and path.lower().endswith(IMAGE_EXTS):
+                self._set_input_image(path)
+                break
+
+    # ----------------------------------------------------------- generate ---
+    def on_generate(self) -> None:
+        if self.sd_cli is None:
+            QtWidgets.QMessageBox.critical(
+                self, APP_NAME,
+                "Исполняемый файл sd-cli не найден.\nУстановите stable-diffusion.cpp.")
+            return
+
+        model = self.model_combo.currentData()
+        if not model:
+            QtWidgets.QMessageBox.warning(
+                self, APP_NAME, "Выберите основную модель (.gguf / .safetensors).")
+            return
+
+        prompt = self.prompt_edit.toPlainText().strip()
+        if not prompt:
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Введите промпт.")
+            return
+
+        edit_mode = self.btn_edit.isChecked()
+        if edit_mode and not self.input_image_path:
+            QtWidgets.QMessageBox.warning(
+                self, APP_NAME, "Для режима «Редактировать фото» укажите исходное изображение.")
+            return
+
+        W, H = self.res_combo.currentData()
+        steps = self.steps_slider.value()
+        cfg = self.cfg_slider.value() / 10.0
+        strength = self.strength_slider.value() / 10.0
+
+        self.out_path = ts_filename("am")
+        args = self._build_args(model, prompt, W, H, steps, cfg, edit_mode, strength)
+        self.statusBar().showMessage(" ".join([self.sd_cli] + args))
+
+        self.log_view.clear()
+        self._append_log("$ " + self.sd_cli + " " + " ".join(args))
+        self.progress.setRange(0, 0)
+        self.progress.setFormat("Загрузка модели и энкодера…")
+        self._stage = "load"
+        self.generate_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyRead.connect(self._read_output)
+        self.process.finished.connect(self._on_finished)
+        self.process.errorOccurred.connect(self._on_error)
+        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
+        self.process.start(self.sd_cli, args)
+        if not self.process.waitForStarted(5000):
+            self._append_log("!! Не удалось запустить процесс.")
+            self._reset_buttons()
+
+    def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength):
+        vae = self.vae_combo.currentData()
+        clip = self.clip_combo.currentData()
+        llm = self.llm_combo.currentData()
+        llmvision = self.llmvision_combo.currentData()
+
+        args = []
+        if llm or llmvision:
+            args += ["--diffusion-model", model]
+            args += ["--offload-to-cpu"]
+        else:
+            args += ["-m", model]
+
+        args += ["-p", prompt]
+        neg = self.neg_prompt_edit.text().strip()
+        if neg:
+            args += ["-n", neg]
+        args += ["-W", str(W), "-H", str(H)]
+        args += ["--steps", str(steps)]
+        args += ["--cfg-scale", f"{cfg}"]
+        args += ["-o", self.out_path]
+
+        if edit_mode and self.input_image_path:
+            if llm or llmvision:
+                args += ["-r", self.input_image_path]
+            else:
+                args += ["-i", self.input_image_path, "--strength", f"{strength}"]
+        if vae:
+            args += ["--vae", vae]
+        if clip:
+            args += ["--clip_l", clip]
+        if llm:
+            args += ["--llm", llm]
+        if llmvision:
+            args += ["--llm_vision", llmvision]
+        return args
+
+    def on_cancel(self) -> None:
+        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.kill()
+            self._append_log("— Процесс остановлен пользователем.")
+
+    # -------------------------------------------------------------- process --
+    def _read_output(self) -> None:
+        try:
+            data = bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
+        except Exception:
+            data = ""
+        if not data:
+            return
+        for line in data.splitlines():
+            line = line.strip()
+            if line:
+                self._append_log(line)
+                self._parse_progress(line)
+        self.logs_box.header.setChecked(True)  # при активном выводе показываем логи
+
+    def _append_log(self, text: str) -> None:
+        self.log_view.appendPlainText(text)
+        sb = self.log_view.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def _parse_progress(self, line: str) -> None:
+        low = line.lower()
+        if "generating image" in low or "sampling" in low:
+            self._stage = "sample"
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat("Генерация: %p%")
+            return
+        if "decoding latents" in low or "computing vae" in low:
+            self._stage = "vae"
+            self.progress.setRange(0, 0)
+            self.progress.setFormat("Декодирование (VAE)…")
+            return
+        if getattr(self, "_stage", "load") == "sample" or "it/s" in low or "s/it" in low:
+            m = re.search(r"(\d+)\s*/\s*(\d+)", line)
+            if m:
+                cur, tot = int(m.group(1)), int(m.group(2))
+                if tot > 0 and tot <= 150:
+                    self._stage = "sample"
+                    self.progress.setRange(0, 100)
+                    val = min(100, int(round(cur * 100 / tot)))
+                    self.progress.setValue(val)
+                    self.progress.setFormat(f"Генерация: шаг {cur} из {tot} (%p%)")
+                    if cur >= tot:
+                        self._stage = "vae"
+                        self.progress.setRange(0, 0)
+                        self.progress.setFormat("Декодирование (VAE)…")
+                return
+
+    def _on_error(self, err) -> None:
+        self._append_log(f"!! Ошибка процесса: {err}")
+
+    def _on_finished(self, code, exit_status) -> None:
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100 if exit_status == QProcess.ExitStatus.NormalExit else 0)
+        self.progress.setFormat("Готово (100%)" if exit_status == QProcess.ExitStatus.NormalExit else "Остановлено")
+        self._reset_buttons()
+        if exit_status == QProcess.ExitStatus.NormalExit and os.path.isfile(getattr(self, "out_path", "")):
+            self._append_log("✓ Готово.")
+            self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}")
+            self.display_image(self.out_path)
+            self.refresh_gallery()
+        else:
+            self._append_log(f"· Завершено (код {code}).")
+            self.statusBar().showMessage(f"Завершено с кодом {code}.", 6000)
+
+    def _reset_buttons(self) -> None:
+        self.generate_btn.setEnabled(True)
+        self.cancel_btn.setEnabled(False)
+
+    # -------------------------------------------------------------- image ----
+    def _apply_placeholder(self) -> None:
+        self.current_pixmap = None
+        self.current_image_path = None
+        self.image_view.setText("Изображение появится здесь после генерации")
+        self.image_view.setPixmap(QPixmap())
+        self.save_btn.setEnabled(False)
+        self.del_btn.setEnabled(False)
+
+    def display_image(self, path: str) -> None:
+        pix = QPixmap(path)
+        if pix.isNull():
+            self.statusBar().showMessage("Не удалось открыть изображение.", 4000)
+            return
+        self.current_pixmap = pix
+        self.current_image_path = path
+        self.image_view.setText("")
+        self.save_btn.setEnabled(True)
+        self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
+        self.center_title.setText(os.path.basename(path))
+        self._render_image()
+
+    def _render_image(self) -> None:
+        if self.current_pixmap is None or self.current_pixmap.isNull():
+            return
+        target = self.image_view.size()
+        scaled = self.current_pixmap.scaled(
+            target, Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation)
+        self.image_view.setPixmap(scaled)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._render_image()
+
+    def delete_current_image(self) -> None:
+        path = self.current_image_path
+        if not path or not os.path.isfile(path):
+            return
+        res = ask_yes_no(self, APP_NAME, f"Удалить файл {os.path.basename(path)}?")
+        if res:
+            try:
+                os.remove(path)
+                self._apply_placeholder()
+                self.refresh_gallery()
+                self.statusBar().showMessage(f"Удалено: {os.path.basename(path)}", 4000)
+            except OSError as exc:
+                QtWidgets.QMessageBox.warning(self, APP_NAME, f"Не удалось удалить файл: {exc}")
+
+    def save_as(self) -> None:
+        if not self.current_image_path:
+            return
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            None, tr("save_as"),
+            os.path.join(OUTPUTS_DIR, "saved"),
+            "PNG (*.png);;JPEG (*.jpg);;WebP (*.webp)")
+        if not path:
+            return
+        pix = QPixmap(self.current_image_path)
+        if pix.save(path):
+            self.statusBar().showMessage(f"Сохранено: {os.path.basename(path)}")
+        else:
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Не удалось сохранить файл.")
+
+    # ------------------------------------------------------------- gallery ---
+    def refresh_gallery(self) -> None:
+        self.gallery.clear()
+        if not os.path.isdir(OUTPUTS_DIR):
+            return
+        files = [f for f in os.listdir(OUTPUTS_DIR) if f.lower().endswith(IMAGE_EXTS)]
+        try:
+            files.sort(key=lambda f: os.path.getmtime(os.path.join(OUTPUTS_DIR, f)), reverse=True)
+        except OSError:
+            pass
+        for name in files:
+            full = os.path.join(OUTPUTS_DIR, name)
+            pix = QPixmap(full)
+            if pix.isNull():
+                continue
+            scaled = pix.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            item = QtWidgets.QListWidgetItem(QtGui.QIcon(scaled), name)
+            item.setData(Qt.ItemDataRole.UserRole, full)
+            item.setSizeHint(QtCore.QSize(112, 128))
+            item.setToolTip(full)
+            self.gallery.addItem(item)
+
+    def open_model_manager(self) -> None:
+        d = ModelManagerDialog(self, MODELS_DIR, COMPONENTS_DIR)
+        d.exec()
+        self.refresh_models()
+        if d.installed_main_file:
+            i = self.model_combo.findText(d.installed_main_file)
+            if i >= 0: self.model_combo.setCurrentIndex(i)
+
+    def _apply_preset(self, idx: int) -> None:
+        if idx <= 0 or idx >= len(PRESETS):
+            return
+        pr = PRESETS[idx]
+        if pr["prompt"]:
+            self.prompt_edit.setPlainText(pr["prompt"])
+        self.neg_prompt_edit.setText(pr["neg"])
+        if pr["steps"] is not None:
+            self.steps_slider.setValue(int(pr["steps"]))
+        if pr["cfg"] is not None:
+            self.cfg_slider.setValue(int(round(pr["cfg"] * 10)))
+
+
+    def toggle_lang(self) -> None:
+        nxt = "en" if get_lang() == "ru" else "ru"
+        set_lang(nxt)
+        self.close()
+        self._reopen = MainWindow()
+        self._reopen.show()
+
+    def show_about(self) -> None:
+        is_ru = get_lang() == "ru"
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Справка — AM-Studio" if is_ru else "About — AM-Studio")
+        dlg.setMinimumWidth(480)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.setSpacing(12)
+        body = QtWidgets.QLabel(
+            f"<h3>AM-Studio {APP_VERSION}</h3>"
+            "<p>Лёгкая нативная графическая оболочка для локальной генерации и редактирования изображений в Linux поверх движка <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
+            "<p><b>Быстрая справка:</b></p>"
+            "<ul>"
+            "<li><b>Основные модели (.gguf / .safetensors):</b> кладите в <code>~/AM-Studio/models/</code> или скачивайте через встроенный Менеджер моделей.</li>"
+            "<li><b>Компоненты (VAE, CLIP, Qwen3-VL, T5):</b> кладите в <code>~/AM-Studio/models/components/</code> (подставляются автоматически).</li>"
+            "<li><b>Fibo 2.0 Edit Turbo:</b> оптимально Steps = 4–6, CFG Scale = 1.0. В режиме редактирования исходное фото передаётся как референс (-r) с сохранением лиц и композиции.</li>"
+            "<li><b>SDXL-Turbo / FLUX Schnell:</b> оптимально Steps = 4, CFG Scale = 1.0–1.5.</li>"
+            "<li><b>Горячие клавиши:</b> можно перетаскивать фото прямо в окно; удалять кадры можно кнопкой «Удалить» или клавишей Delete.</li>"
+            "</ul>"
+            "<p style='color:#9aa0a6;'>Движок: stable-diffusion.cpp (Vulkan) · Интерфейс: Python / PyQt6</p>"
+            if is_ru else
+            f"<h3>AM-Studio {APP_VERSION}</h3>"
+            "<p>Lightweight native Linux GUI for local image generation and editing powered by <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
+            "<p><b>Quick Guide:</b></p>"
+            "<ul>"
+            "<li><b>Base models (.gguf / .safetensors):</b> place in <code>~/AM-Studio/models/</code> or download via the built-in Model Manager.</li>"
+            "<li><b>Components (VAE, CLIP, Qwen3-VL, T5):</b> place in <code>~/AM-Studio/models/components/</code> (auto-selected).</li>"
+            "<li><b>Fibo 2.0 Edit Turbo:</b> optimal Steps = 4–6, CFG Scale = 1.0. In Edit Photo mode the input image is passed as reference (-r) preserving facial identity.</li>"
+            "<li><b>SDXL-Turbo / FLUX Schnell:</b> optimal Steps = 4, CFG Scale = 1.0–1.5.</li>"
+            "<li><b>Shortcuts:</b> drag and drop photos directly into the window; delete images with the Delete button or Delete key.</li>"
+            "</ul>"
+            "<p style='color:#9aa0a6;'>Backend: stable-diffusion.cpp (Vulkan) · UI: Python / PyQt6</p>"
+        )
+        body.setWordWrap(True)
+        lay.addWidget(body)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        ok_btn = QtWidgets.QPushButton("OK")
+        ok_btn.setObjectName("primaryBtn")
+        ok_btn.setMinimumSize(96, 32)
+        ok_btn.clicked.connect(dlg.accept)
+        row.addWidget(ok_btn)
+        lay.addLayout(row)
+        dlg.exec()
+
+
+    def _on_gallery_clicked(self, item) -> None:
+        path = item.data(Qt.ItemDataRole.UserRole)
+        if path:
+            self.display_image(path)
+
+    def _on_gallery_menu(self, pos) -> None:
+        item = self.gallery.itemAt(pos)
+        if not item:
+            return
+        self.gallery.setCurrentItem(item)
+        menu = QtWidgets.QMenu(self)
+        act_del = menu.addAction("Удалить изображение")
+        if menu.exec(self.gallery.mapToGlobal(pos)) == act_del:
+            self._delete_selected_gallery_item()
+
+    def _delete_selected_gallery_item(self) -> None:
+        item = self.gallery.currentItem()
+        if not item:
+            return
+        path = item.data(Qt.ItemDataRole.UserRole)
+        if not path or not os.path.isfile(path):
+            return
+        res = ask_yes_no(self, APP_NAME, f"Удалить файл {os.path.basename(path)}?")
+        if res:
+            try:
+                os.remove(path)
+                if self.current_image_path == path:
+                    self._apply_placeholder()
+                self.refresh_gallery()
+                self.statusBar().showMessage(f"Удалено: {os.path.basename(path)}", 4000)
+            except OSError as exc:
+                QtWidgets.QMessageBox.warning(self, APP_NAME, f"Не удалось удалить файл: {exc}")
+
+
+# ----------------------------------------------------------------------------
+# Тёмная тема (QSS) в духе AMD Amuse
+# ----------------------------------------------------------------------------
+def apply_style(app: QtWidgets.QApplication) -> None:
+    qss = """
+    * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
+    QMainWindow, QWidget { background-color: #141518; color: #e8e8ea; }
+    QScrollArea { background: transparent; border: none; }
+    QScrollArea > QWidget > QWidget { background: transparent; }
+    QScrollBar:vertical { background: #1b1c20; width: 10px; margin: 0; }
+    QScrollBar::handle:vertical { background: #34363d; border-radius: 5px; min-height: 24px; }
+    QScrollBar::handle:vertical:hover { background: #4a4d55; }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QScrollBar:horizontal { background: #1b1c20; height: 10px; margin: 0; }
+    QScrollBar::handle:horizontal { background: #34363d; border-radius: 5px; min-width: 24px; }
+    QStatusBar { background: #101113; color: #9aa0a6; border-top: 1px solid #23252b; }
+
+    #appTitle { color: #ffffff; font-size: 17px; font-weight: 700; }
+    #appTitle, .groupTitle, #groupTitle { color: #ffffff; }
+    #groupTitle, .groupTitle { font-weight: 600; color: #cfd2d6; font-size: 12px;
+                               text-transform: uppercase; letter-spacing: .5px; }
+    #centerTitle { font-size: 14px; font-weight: 600; color: #d8dadd; }
+    #hint, .hint { color: #8b9096; font-size: 12px; }
+    #sliderValue { color: #ffffff; font-weight: 600; min-width: 26px; }
+
+    QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 6px;
+                padding: 4px 8px; }
+    QComboBox:hover { border-color: #454952; }
+    QComboBox::drop-down { border: none; width: 22px; }
+    QComboBox::down-arrow { image: none; border-left: 4px solid transparent;
+                            border-right: 4px solid transparent; border-top: 5px solid #9aa0a6;
+                            margin-right: 8px; }
+    QComboBox QAbstractItemView { background: #202228; border: 1px solid #30323a;
+                                  selection-background-color: #ed1c24; }
+    QComboBox QAbstractItemView::item { padding: 5px; }
+
+    QSlider::groove:horizontal { height: 4px; background: #30323a; border-radius: 2px; }
+    QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
+    QSlider::add-page:horizontal { background: #30323a; border-radius: 2px; }
+    QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0;
+                                 border-radius: 7px; background: #ffffff; }
+    QSlider::handle:horizontal:hover { background: #ffd9db; }
+
+    QPushButton { background: #23252c; color: #e8e8ea; border: 1px solid #34363d;
+                  border-radius: 7px; padding: 6px 12px; }
+    QPushButton:hover { background: #2b2e36; border-color: #454952; }
+    QPushButton:pressed { background: #23252c; }
+    QPushButton:disabled { color: #5c6066; background: #1c1e23; border-color: #26282e; }
+    QPushButton:checked { background: #ed1c24; color: #ffffff; border-color: #ed1c24; }
+    QPushButton:checked:hover { background: #ff2f37; }
+    #primaryBtn { background: #ed1c24; color: #ffffff; font-weight: 700;
+                  border: 1px solid #ed1c24; }
+    #primaryBtn:hover { background: #ff2f37; }
+    #primaryBtn:disabled { background: #5a2326; color: #b8898c; border-color: #5a2326; }
+
+    QProgressBar { background: #202228; border: 1px solid #30323a; border-radius: 6px;
+                   text-align: center; color: #ffffff; }
+    QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+                       stop:0 #b3141b, stop:1 #ed1c24); border-radius: 5px; }
+
+    QPlainTextEdit, QTextEdit { background: #181a1e; border: 1px solid #2c2e35;
+                                border-radius: 7px; padding: 6px; color: #d8dadd; }
+    QPlainTextEdit:focus, QTextEdit:focus { border-color: #4a4d55; }
+    #logView { font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: 12px; }
+
+    #collapsible { background: #181a1e; border: 1px solid #2c2e35; border-radius: 8px; }
+    #collapsibleHeader { background: #1e2026; text-align: left; padding: 8px 10px;
+                         border: none; font-weight: 600; color: #d8dadd; }
+    #collapsibleHeader:hover { background: #262932; }
+
+    #imageView { background: #0e0f11; border: 1px solid #23252b; border-radius: 10px;
+                 color: #6b7078; }
+
+    QTreeView, QListView { background-color: #181a1e; alternate-background-color: #1e2026; color: #e8e8ea; border: 1px solid #2c2e35; }
+    QHeaderView::section { background-color: #202228; color: #cfd2d6; padding: 4px; border: none; border-right: 1px solid #30323a; }
+    QListWidget { background: #181a1e; border: 1px solid #2c2e35; border-radius: 8px; }
+    QListWidget::item { margin: 4px; border-radius: 6px; padding: 3px; }
+    QListWidget::item:hover { background: #23252c; }
+    QListWidget::item:selected { background: #3a1214; border: 1px solid #ed1c24; }
+    """
+    app.setStyleSheet(qss)
+
+
+def main() -> int:
+    pass
+    app = QtWidgets.QApplication(sys.argv)
+    app.setDesktopFileName("am-studio")
+    if os.path.isfile("/usr/share/icons/hicolor/scalable/apps/am-studio.svg"):
+        app.setWindowIcon(QtGui.QIcon("/usr/share/icons/hicolor/scalable/apps/am-studio.svg"))
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
+    app.setStyle("Fusion")
+    apply_style(app)
+
+    win = MainWindow()
+    win.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
