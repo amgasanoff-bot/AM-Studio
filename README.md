@@ -11,6 +11,9 @@
 
 The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (`sd-cli`) with full support for AMD Radeon, NVIDIA, and Intel GPUs as well as GGUF quantized models.
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Key Features (`v0.3.0-alpha`)
@@ -29,6 +32,9 @@ The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (
 * **Local Output Gallery & Preview:**
   * Built-in output strip (`~/AM-Studio/outputs`), full-resolution preview, drag-and-drop image loading, and quick export.
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Quick Installation (Debian / Ubuntu / Kubuntu)
@@ -46,15 +52,24 @@ sudo apt install ./am-studio_0.3.0-alpha_amd64.deb
 am-studio
 ```
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Recommended Model Settings
 
 | Model | Mode | Steps | CFG Scale | Notes |
-| :--- | :--- | :---: | :---: | :--- |
+| :
+![AM-Studio Interface](screenshot.png)
+
+--- | :--- | :---: | :---: | :--- |
 | **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Edit Photo / Text | `4–6` | `1.0` | Best for instruction-based photo restoration & editing |
 | **FLUX.1-schnell (`Q4_K_S`)** | Text to Image | `4` | `1.0` | High photorealistic detail |
 | **SDXL-Turbo 1.0 (`fp16`)** | Text / `img2img` | `4` | `1.0–1.5` | Ultra-fast generation, supports negative prompts |
+
+
+![AM-Studio Interface](screenshot.png)
 
 ---
 

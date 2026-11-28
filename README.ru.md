@@ -11,6 +11,9 @@
 
 В состав `.deb`-пакета уже входит скомпилированный бэкенд `stable-diffusion.cpp` с поддержкой Vulkan (AMD Radeon, NVIDIA, Intel) и GGUF-квантования.
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Возможности `v0.3.0-alpha`
@@ -29,6 +32,9 @@
 * **Локальная галерея и просмотр:**
   * Лента сгенерированных изображений (`~/AM-Studio/outputs`), полноэкранный просмотр с масштабированием и удобное сохранение.
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Быстрая установка (Debian / Ubuntu / Kubuntu)
@@ -46,15 +52,24 @@ sudo apt install ./am-studio_0.3.0-alpha_amd64.deb
 am-studio
 ```
 
+
+![AM-Studio Interface](screenshot.png)
+
 ---
 
 ## Рекомендуемые параметры моделей
 
 | Модель | Режим | Steps | CFG Scale | Примечание |
-| :--- | :--- | :---: | :---: | :--- |
+| :
+![AM-Studio Interface](screenshot.png)
+
+--- | :--- | :---: | :---: | :--- |
 | **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Редактирование / Текст | `4–6` | `1.0` | Лучший выбор для реставрации и правки фото по инструкции |
 | **FLUX.1-schnell (`Q4_K_S`)** | Текст → Изображение | `4` | `1.0` | Высокая детализация и фотореализм |
 | **SDXL-Turbo 1.0 (`fp16`)** | Текст / `img2img` | `4` | `1.0–1.5` | Сверхбыстрая генерация, поддерживает негативный промпт |
+
+
+![AM-Studio Interface](screenshot.png)
 
 ---
 
