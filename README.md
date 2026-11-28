@@ -29,7 +29,7 @@ The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (
   * Built-in output strip (`~/AM-Studio/outputs`), full-resolution preview, drag-and-drop image loading, and quick export.
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 
@@ -49,7 +49,7 @@ am-studio
 ```
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 
@@ -57,7 +57,7 @@ am-studio
 
 | Model | Mode | Steps | CFG Scale | Notes |
 | :
-![AM-Studio Interface](screenshot.png)
+---
 
 --- | :--- | :---: | :---: | :--- |
 | **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Edit Photo / Text | `4–6` | `1.0` | Best for instruction-based photo restoration & editing |
@@ -65,7 +65,7 @@ am-studio
 | **SDXL-Turbo 1.0 (`fp16`)** | Text / `img2img` | `4` | `1.0–1.5` | Ultra-fast generation, supports negative prompts |
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 

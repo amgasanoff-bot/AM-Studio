@@ -29,7 +29,7 @@
   * Лента сгенерированных изображений (`~/AM-Studio/outputs`), полноэкранный просмотр с масштабированием и удобное сохранение.
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 
@@ -49,7 +49,7 @@ am-studio
 ```
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 
@@ -57,7 +57,7 @@ am-studio
 
 | Модель | Режим | Steps | CFG Scale | Примечание |
 | :
-![AM-Studio Interface](screenshot.png)
+---
 
 --- | :--- | :---: | :---: | :--- |
 | **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Редактирование / Текст | `4–6` | `1.0` | Лучший выбор для реставрации и правки фото по инструкции |
@@ -65,7 +65,7 @@ am-studio
 | **SDXL-Turbo 1.0 (`fp16`)** | Текст / `img2img` | `4` | `1.0–1.5` | Сверхбыстрая генерация, поддерживает негативный промпт |
 
 
-![AM-Studio Interface](screenshot.png)
+---
 
 ---
 
