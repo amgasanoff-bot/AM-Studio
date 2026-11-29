@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v0.3.0-alpha`)
+# AM-Studio (`v0.4.0-alpha`)
 
 
 **AM-Studio** is a lightweight native Linux desktop GUI (Debian / Ubuntu / Kubuntu) for local image generation and photo editing/restoration powered by **Vulkan** — with zero PyTorch/CUDA bloat or manual C++ compilation required.
@@ -12,7 +12,7 @@ The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (
 
 ---
 
-## Key Features (`v0.3.0-alpha`)
+## Key Features (`v0.4.0-alpha`)
 
 * **Built-in Model Manager (1-Click Download):**
   * Download ready-to-use quantized builds right inside the app (`Fibo 2.0 Edit Turbo Q4_K_M / Q8_0`, `FLUX.1-schnell Q4_K_S`, `SDXL-Turbo 1.0`) along with all required encoders (`Qwen3-VL-4B`, `CLIP-L`, `T5-XXL`) and `VAE` files (`flux2-vae`, `ae.safetensors`).
@@ -35,11 +35,11 @@ The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (
 
 ## Quick Installation (Debian / Ubuntu / Kubuntu)
 
-1. Download **`am-studio_0.3.0-alpha_amd64.deb`** from the [Releases](../../releases) page.
+1. Download **`am-studio_0.4.0-alpha_amd64.deb`** from the [Releases](../../releases) page.
 2. Install the package (dependencies `python3-pyqt6` and `libvulkan1` are resolved automatically):
 
 ```bash
-sudo apt install ./am-studio_0.3.0-alpha_amd64.deb
+sudo apt install ./am-studio_0.4.0-alpha_amd64.deb
 ```
 
 3. Launch **AM-Studio** from your desktop application menu or via terminal:

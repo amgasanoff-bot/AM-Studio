@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.3.0-alpha
+AM-Studio  v0.4.0-alpha
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -34,7 +34,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.3.0-alpha"
+APP_VERSION = "0.4.0-alpha"
 
 HOME = os.path.expanduser("~")
 AM_DIR = os.path.join(HOME, "AM-Studio")
@@ -205,6 +205,11 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
+        is_modern = ("fibo2" in model_name) or ("flux" in model_name)
+        if hasattr(self, "neg_block"):
+            self.neg_block.setVisible(not is_modern)
+        if hasattr(self, "strength_widget"):
+            self.strength_widget.setVisible(self.btn_edit.isChecked() and not is_modern)
     def __init__(self):
         super().__init__()
         ensure_dirs()
@@ -270,12 +275,12 @@ class MainWindow(QtWidgets.QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(360)
+        scroll.setFixedWidth(400)
 
         body = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(body)
         v.setContentsMargins(4, 4, 4, 4)
-        v.setSpacing(12)
+        v.setSpacing(10)
 
         # --- Заголовок ---
         head = QtWidgets.QLabel(f"  {APP_NAME}  ·  {APP_VERSION}")
@@ -293,17 +298,27 @@ class MainWindow(QtWidgets.QMainWindow):
         # --- Модель ---
         v.addWidget(self._label("ОСНОВНАЯ МОДЕЛЬ" if get_lang() == "ru" else "BASE MODEL", "groupTitle"))
         self.model_combo = ArrowComboBox()
-        self.model_combo.setMinimumHeight(30)
-        v.addWidget(self.model_combo)
+        self.model_combo.setMinimumHeight(32)
+        btn_ref = self._btn("↻", self.refresh_models)
+        btn_ref.setFixedSize(34, 32)
+        btn_ref.setToolTip(tr("refresh"))
+        btn_dir = self._btn("📁", self.open_models_dir)
+        btn_dir.setFixedSize(34, 32)
+        btn_dir.setToolTip(tr("open_models"))
+        m_row = QtWidgets.QHBoxLayout()
+        m_row.setContentsMargins(0, 0, 0, 0)
+        m_row.setSpacing(6)
+        m_row.addWidget(self.model_combo, 1)
+        m_row.addWidget(btn_ref)
+        m_row.addWidget(btn_dir)
+        v.addLayout(m_row)
         dl_b = self._btn(tr("dl_models"), self.open_model_manager)
         dl_b.setObjectName("primaryBtn")
         v.addWidget(dl_b)
         self.models_hint = QtWidgets.QLabel("")
         self.models_hint.setObjectName("hint")
         self.models_hint.setWordWrap(True)
-        v.addWidget(self.models_hint)
-        v.addWidget(self._row(self._btn(tr("refresh"), self.refresh_models),
-                              self._btn(tr("open_models"), self.open_models_dir)))
+        self.models_hint.hide()
 
         # --- Режим ---
         v.addWidget(self._label("РЕЖИМ" if get_lang() == "ru" else "MODE", "groupTitle"))
@@ -325,11 +340,27 @@ class MainWindow(QtWidgets.QMainWindow):
         ev = QtWidgets.QVBoxLayout(self.edit_block)
         ev.setContentsMargins(0, 4, 0, 0)
         ev.setSpacing(8)
+        photo_row = QtWidgets.QHBoxLayout()
+        photo_row.setContentsMargins(0, 0, 0, 0)
+        photo_row.setSpacing(8)
+        self.input_thumb = QtWidgets.QLabel("🖼")
+        self.input_thumb.setFixedSize(44, 44)
+        self.input_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.input_thumb.setStyleSheet("background:#181a1f; border:1px solid #353942; border-radius:6px; color:#7f8590; font-size:16px;")
         self.input_label = QtWidgets.QLabel("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
         self.input_label.setObjectName("hint")
         self.input_label.setWordWrap(True)
-        ev.addWidget(self.input_label)
-        ev.addWidget(self._btn(tr("choose_photo"), self.choose_input_image))
+        self.btn_choose_photo = self._btn("Выбрать…" if get_lang() == "ru" else "Choose…", self.choose_input_image)
+        self.btn_choose_photo.setMinimumHeight(32)
+        self.btn_clear_photo = self._btn("✕", self.clear_input_image)
+        self.btn_clear_photo.setFixedSize(30, 32)
+        self.btn_clear_photo.setToolTip("Убрать фото" if get_lang() == "ru" else "Clear photo")
+        self.btn_clear_photo.setVisible(False)
+        photo_row.addWidget(self.input_thumb)
+        photo_row.addWidget(self.input_label, 1)
+        photo_row.addWidget(self.btn_choose_photo)
+        photo_row.addWidget(self.btn_clear_photo)
+        ev.addLayout(photo_row)
         ev.addWidget(self._label("ПРЕСЕТЫ" if get_lang() == "ru" else "PRESETS", "groupTitle"))
         self.preset_combo = ArrowComboBox()
         self.preset_combo.addItems(get_preset_titles())
@@ -361,14 +392,20 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self._label(tr("prompt"), "groupTitle"))
         self.prompt_edit = QtWidgets.QTextEdit()
         self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
-        self.prompt_edit.setMinimumHeight(90)
+        self.prompt_edit.setMinimumHeight(54)
+        self.prompt_edit.setMaximumHeight(96)
         v.addWidget(self.prompt_edit)
 
-        v.addWidget(self._label(tr("neg_prompt"), "groupTitle"))
+        self.neg_block = QtWidgets.QWidget()
+        nv = QtWidgets.QVBoxLayout(self.neg_block)
+        nv.setContentsMargins(0, 0, 0, 0)
+        nv.setSpacing(6)
+        nv.addWidget(self._label(tr("neg_prompt"), "groupTitle"))
         self.neg_prompt_edit = QtWidgets.QLineEdit()
         self.neg_prompt_edit.setPlaceholderText("blurry, low quality, sepia, artifacts…")
         self.neg_prompt_edit.setMinimumHeight(30)
-        v.addWidget(self.neg_prompt_edit)
+        nv.addWidget(self.neg_prompt_edit)
+        v.addWidget(self.neg_block)
 
         # --- Компоненты (сворачиваемый) ---
         self.components_box = Collapsible("Компоненты  (Fibo 2.0 / FLUX / SD3)" if get_lang() == "ru" else "Components  (Fibo 2.0 / FLUX / SD3)",
@@ -387,41 +424,58 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._row(self._label(label), combo))
         v.addWidget(self.components_box)
 
-        # --- Разрешение ---
-        v.addWidget(self._label("РАЗРЕШЕНИЕ" if get_lang() == "ru" else "RESOLUTION", "groupTitle"))
+        # --- Разрешение и параметры в 2 колонки ---
+        params_row = QtWidgets.QHBoxLayout()
+        params_row.setContentsMargins(0, 0, 0, 0)
+        params_row.setSpacing(10)
+
+        col_res = QtWidgets.QVBoxLayout()
+        col_res.setContentsMargins(0, 0, 0, 0)
+        col_res.setSpacing(4)
+        col_res.addWidget(self._label("РАЗРЕШЕНИЕ" if get_lang() == "ru" else "RESOLUTION", "groupTitle"))
         self.res_combo = ArrowComboBox()
-        self.res_combo.setMinimumHeight(30)
+        self.res_combo.setMinimumHeight(32)
         for text, w, h in RESOLUTIONS:
             self.res_combo.addItem(text, (w, h))
         self.res_combo.setCurrentIndex(0)
-        v.addWidget(self.res_combo)
+        col_res.addWidget(self.res_combo)
+        col_res.addStretch(1)
 
-        # --- Шаги ---
+        col_sliders = QtWidgets.QVBoxLayout()
+        col_sliders.setContentsMargins(0, 0, 0, 0)
+        col_sliders.setSpacing(4)
+
         self.steps_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
         self.steps_slider.setRange(1, 30)
         self.steps_slider.setValue(4)
-        self.steps_slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
         self.steps_val = self._label("4", "sliderValue")
         self.steps_slider.valueChanged.connect(lambda i: self.steps_val.setText(str(i)))
-        v.addWidget(self._row(self._label("Steps", ""), self.steps_slider, self.steps_val))
+        col_sliders.addWidget(self._row(self._label("Steps", ""), self.steps_slider, self.steps_val))
 
-        # --- CFG ---
         self.cfg_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
-        self.cfg_slider.setRange(10, 100)
+        self.cfg_slider.setRange(10, 120)
         self.cfg_slider.setValue(15)
-        self.cfg_slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
         self.cfg_val = self._label("1.5", "sliderValue")
         self.cfg_slider.valueChanged.connect(lambda i: self.cfg_val.setText(f"{i/10:.1f}"))
-        v.addWidget(self._row(self._label("CFG Scale", ""), self.cfg_slider, self.cfg_val))
+        col_sliders.addWidget(self._row(self._label("CFG", ""), self.cfg_slider, self.cfg_val))
+
+        params_row.addLayout(col_res, 1)
+        params_row.addLayout(col_sliders, 1)
+        v.addLayout(params_row)
 
         # --- Генерация ---
         self.generate_btn = self._btn(tr("generate"), self.on_generate)
         self.generate_btn.setObjectName("primaryBtn")
-        self.generate_btn.setMinimumHeight(40)
+        self.generate_btn.setMinimumHeight(38)
         self.cancel_btn = self._btn(tr("cancel"), self.on_cancel)
+        self.cancel_btn.setMinimumHeight(38)
         self.cancel_btn.setEnabled(False)
-        v.addWidget(self.generate_btn)
-        v.addWidget(self.cancel_btn)
+        g_row = QtWidgets.QHBoxLayout()
+        g_row.setContentsMargins(0, 0, 0, 0)
+        g_row.setSpacing(8)
+        g_row.addWidget(self.generate_btn, 3)
+        g_row.addWidget(self.cancel_btn, 1)
+        v.addLayout(g_row)
 
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, 100)
@@ -543,29 +597,41 @@ class MainWindow(QtWidgets.QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(MODELS_DIR))
 
     # ---------------------------------------------------------------- режим --
+    def clear_input_image(self) -> None:
+        self.input_image_path = None
+        if hasattr(self, "input_thumb"):
+            self.input_thumb.setPixmap(QPixmap())
+            self.input_thumb.setText("🖼")
+        if hasattr(self, "btn_clear_photo"):
+            self.btn_clear_photo.setVisible(False)
+        self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
+        if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Как у фото:", "Original:")):
+            self.res_combo.removeItem(0)
+            self.res_combo.setCurrentIndex(0)
+
     def set_mode(self, edit: bool) -> None:
         self.edit_block.setVisible(edit)
         if hasattr(self, "strength_widget"):
             m = self.model_combo.currentText().lower()
             self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
         if edit:
-            self.input_image_path = None
-            self.input_label.setText("Фото не выбрано  (можно перетащить файл в окно)")
+            if not self.input_image_path:
+                self.clear_input_image()
             self.center_title.setText("Режим: Редактировать фото" if get_lang() == "ru" else "Mode: Edit Photo")
         else:
             self.center_title.setText("Режим: Создать по тексту" if get_lang() == "ru" else "Mode: Text to Image")
 
     def choose_input_image(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Выберите исходное фото", os.path.expanduser("~"),
-            "Изображения (*.png *.jpg *.jpeg *.webp *.bmp);;Все файлы (*)"
+            self, "Выберите исходное фото" if get_lang() == "ru" else "Select input photo", os.path.expanduser("~"),
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
         )
         if path:
             self._set_input_image(path)
 
     def _set_input_image(self, path: str) -> None:
         if not os.path.isfile(path) or not path.lower().endswith(IMAGE_EXTS):
-            self.statusBar().showMessage("Не поддерживаемый файл изображения.", 4000)
+            self.statusBar().showMessage("Не поддерживаемый файл изображения." if get_lang() == "ru" else "Unsupported image file.", 4000)
             return
         if not self.btn_edit.isChecked():
             self.btn_edit.setChecked(True)
@@ -574,10 +640,35 @@ class MainWindow(QtWidgets.QMainWindow):
                 m = self.model_combo.currentText().lower()
                 self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
         self.input_image_path = path
-        self.input_label.setText(f"Выбрано: {os.path.basename(path)}")
+        pm = QPixmap(path)
+        orig_w, orig_h = pm.width(), pm.height()
+        if not pm.isNull() and hasattr(self, "input_thumb"):
+            self.input_thumb.setText("")
+            self.input_thumb.setPixmap(pm.scaled(42, 42, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        if hasattr(self, "btn_clear_photo"):
+            self.btn_clear_photo.setVisible(True)
+        size_hint = f" · {orig_w}×{orig_h}" if orig_w > 0 and orig_h > 0 else ""
+        self.input_label.setText(f"{os.path.basename(path)}{size_hint}")
+
+        if orig_w > 0 and orig_h > 0:
+            max_side = 1024
+            if orig_w >= orig_h:
+                tw = max_side
+                th = max(256, int(round((orig_h / orig_w) * max_side / 64.0)) * 64)
+            else:
+                th = max_side
+                tw = max(256, int(round((orig_w / orig_h) * max_side / 64.0)) * 64)
+            label = f"Как у фото: {tw}x{th} (Original)" if get_lang() == "ru" else f"Original: {tw}x{th}"
+            if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Как у фото:", "Original:")):
+                self.res_combo.setItemText(0, label)
+                self.res_combo.setItemData(0, (tw, th))
+            else:
+                self.res_combo.insertItem(0, label, (tw, th))
+            self.res_combo.setCurrentIndex(0)
+
         self.display_image(path)
-        self.center_title.setText(f"Исходное фото: {os.path.basename(path)}")
-        self.statusBar().showMessage(f"Исходное фото: {os.path.basename(path)}")
+        self.center_title.setText((f"Исходное фото: {os.path.basename(path)}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}"))
+        self.statusBar().showMessage((f"Исходное фото: {os.path.basename(path)}{size_hint}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}{size_hint}"))
 
     # ------------------------------------------------------------ drag&drop --
     def dragEnterEvent(self, event) -> None:
