@@ -1,0 +1,72 @@
+name: Build Windows Portable (Vulkan)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyQt6, Pillow & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install PyQt6 pillow pyinstaller
+
+      - name: Download latest stable-diffusion.cpp Windows Vulkan binary
+        shell: pwsh
+        run: |
+          $api = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
+          $rel = Invoke-RestMethod -Uri $api
+          $asset = $rel.assets | Where-Object { $_.name -match "win-vulkan-x64.*\.zip$" } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $rel.assets | Where-Object { $_.name -match "win.*vulkan.*\.zip$" } | Select-Object -First 1
+          }
+          Write-Host "Downloading $($asset.name)..."
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "sd-vulkan.zip"
+          Expand-Archive -Path "sd-vulkan.zip" -DestinationPath "sd-bin" -Force
+
+      - name: Build AM-Studio.exe with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --windowed --name "AM-Studio" `
+            --add-data "i18n.py;." `
+            --add-data "presets.py;." `
+            --add-data "model_manager.py;." `
+            --add-data "am-studio.svg;." `
+            am_studio.py
+
+          $distDir = "dist\AM-Studio"
+          Get-ChildItem -Path "sd-bin" -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll" } | ForEach-Object {
+            Copy-Item $_.FullName -Destination $distDir -Force
+          }
+          Copy-Item "LICENSE" -Destination $distDir -Force
+          Copy-Item "README.md" -Destination $distDir -Force
+
+          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.4.0-alpha" }
+          Compress-Archive -Path "$distDir\*" -DestinationPath "AM-Studio-$ver-win64-vulkan.zip" -Force
+
+      - name: Upload Windows ZIP to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AM-Studio-*-win64-vulkan.zip
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AM-Studio-win64-vulkan
+          path: AM-Studio-*-win64-vulkan.zip
+
