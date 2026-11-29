@@ -892,7 +892,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>SDXL-Turbo / FLUX Schnell:</b> оптимально Steps = 4, CFG Scale = 1.0–1.5.</li>"
             "<li><b>Горячие клавиши:</b> можно перетаскивать фото прямо в окно; удалять кадры можно кнопкой «Удалить» или клавишей Delete.</li>"
             "</ul>"
-            "<p style='color:#9aa0a6;'>Движок: stable-diffusion.cpp (Vulkan) · Интерфейс: Python / PyQt6</p>"
+            "<p><b>GitHub:</b> <a href='https://github.com/amgasanoff-bot/AM-Studio' style='color:#ef5350;'>https://github.com/amgasanoff-bot/AM-Studio</a></p><p style='color:#9aa0a6;'>Движок: stable-diffusion.cpp (Vulkan) · Интерфейс: Python / PyQt6</p>"
             if is_ru else
             f"<h3>AM-Studio {APP_VERSION}</h3>"
             "<p>Lightweight native Linux GUI for local image generation and editing powered by <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
@@ -904,9 +904,10 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>SDXL-Turbo / FLUX Schnell:</b> optimal Steps = 4, CFG Scale = 1.0–1.5.</li>"
             "<li><b>Shortcuts:</b> drag and drop photos directly into the window; delete images with the Delete button or Delete key.</li>"
             "</ul>"
-            "<p style='color:#9aa0a6;'>Backend: stable-diffusion.cpp (Vulkan) · UI: Python / PyQt6</p>"
+            "<p><b>GitHub:</b> <a href='https://github.com/amgasanoff-bot/AM-Studio' style='color:#ef5350;'>https://github.com/amgasanoff-bot/AM-Studio</a></p><p style='color:#9aa0a6;'>Backend: stable-diffusion.cpp (Vulkan) · UI: Python / PyQt6</p>"
         )
         body.setWordWrap(True)
+        body.setOpenExternalLinks(True)
         lay.addWidget(body)
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
