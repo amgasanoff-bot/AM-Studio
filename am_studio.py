@@ -23,6 +23,7 @@ import os
 import sys
 import re
 import datetime
+import shutil
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QProcess
@@ -64,16 +65,23 @@ def ensure_dirs() -> None:
 
 
 def find_sd_cli() -> str | None:
-    """Поиск исполняемого файла sd-cli в порядке приоритета."""
+    """Кроссплатформенный поиск sd-cli (Linux / Windows / PyInstaller / PATH)."""
+    exe_name = "sd-cli.exe" if sys.platform == "win32" else "sd-cli"
     here = os.path.dirname(os.path.abspath(__file__))
+    app_dir = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else here
+    meipass = getattr(sys, "_MEIPASS", here)
     candidates = [
+        os.path.join(app_dir, exe_name),
+        os.path.join(meipass, exe_name),
+        os.path.join(here, exe_name),
         "/usr/lib/am-studio/sd-cli",
-        os.path.join(here, "sd-cli"),
-        os.path.join(HOME, "am-studio-src", "stable-diffusion.cpp", "build", "bin", "sd-cli"),
+        os.path.join(HOME, "am-studio-src", "stable-diffusion.cpp", "build", "bin", exe_name),
+        shutil.which(exe_name),
     ]
     for cand in candidates:
-        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand
+        if cand and os.path.isfile(cand):
+            if sys.platform == "win32" or os.access(cand, os.X_OK):
+                return cand
     return None
 
 
