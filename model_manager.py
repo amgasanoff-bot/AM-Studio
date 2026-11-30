@@ -9,8 +9,30 @@ HF = "https://huggingface." + "co"
 
 MODEL_CATALOG = [
     {
-        "title": "Fibo 2.0 Edit Turbo (Q4_K_M · Оптимальный)",
-        "desc": "Генерация и реставрация фото (4-6 шагов, CFG 1.0). Включает Qwen3-VL-4B и Flux2 VAE.",
+        "title": "FLUX.2 Klein 4B (Q4_K_M · 6–8 ГБ VRAM · Текст и Фото)",
+        "desc": "Универсальная быстрая модель (4 шага, CFG 1.0): создание по тексту + редактирование фото. Для видеокарт 6–8 ГБ.",
+        "size": "~5.1 ГБ",
+        "main_file": "flux-2-klein-4b-Q4_K_M.gguf",
+        "files": [
+            ("models", "flux-2-klein-4b-Q4_K_M.gguf", f"{HF}/unsloth/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_K_M.gguf"),
+            ("components", "Qwen3-4B-Q4_K_M.gguf", f"{HF}/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"),
+            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+    },
+    {
+        "title": "FLUX.2 Klein 9B (Q4_K_M · 12–16 ГБ VRAM · Текст и Фото)",
+        "desc": "Студийный фотореализм за 4 шага (CFG 1.0): создание по тексту + редактирование фото. Для видеокарт от 12 ГБ.",
+        "size": "~10.5 ГБ",
+        "main_file": "flux-2-klein-9b-Q4_K_M.gguf",
+        "files": [
+            ("models", "flux-2-klein-9b-Q4_K_M.gguf", f"{HF}/unsloth/FLUX.2-klein-9b-GGUF/resolve/main/flux-2-klein-9b-Q4_K_M.gguf"),
+            ("components", "Qwen3-8B-Q4_K_M.gguf", f"{HF}/unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"),
+            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+    },
+    {
+        "title": "Fibo 2.0 Edit Turbo (Q4_K_M · 8–12 ГБ VRAM · Реставрация и Текст)",
+        "desc": "Лучшая для реставрации, раскрашивания и правки фото + генерация по тексту (4–6 шагов, CFG 1.0). Для карт 8–12 ГБ.",
         "size": "~8.4 ГБ",
         "main_file": "fibo2_edit_turbo-Q4_K_M.gguf",
         "files": [
@@ -21,8 +43,8 @@ MODEL_CATALOG = [
         ],
     },
     {
-        "title": "Fibo 2.0 Edit Turbo (Q8_0 · Макс. качество)",
-        "desc": "Максимальная детализация для 24-32 ГБ VRAM (4-6 шагов, CFG 1.0). Включает Qwen3-VL-4B и Flux2 VAE.",
+        "title": "Fibo 2.0 Edit Turbo (Q8_0 · 16–24 ГБ VRAM · Реставрация и Текст)",
+        "desc": "Максимальное качество реставрации, правки фото и генерации (4–6 шагов, CFG 1.0). Для мощных карт 16–24 ГБ.",
         "size": "~12.2 ГБ",
         "main_file": "fibo2_edit_turbo-Q8_0.gguf",
         "files": [
@@ -33,8 +55,8 @@ MODEL_CATALOG = [
         ],
     },
     {
-        "title": "SDXL-Turbo 1.0 (fp16 · Одним файлом)",
-        "desc": "Сверхбыстрая генерация за 4 шага (CFG 1.0-1.5). Поддерживает негативный промпт.",
+        "title": "SDXL-Turbo 1.0 (fp16 · 6–8 ГБ VRAM · Только текст / img2img)",
+        "desc": "Сверхбыстрая генерация за 4 шага (CFG 1.0–1.5) с поддержкой негативного промпта. Для карт от 6 ГБ.",
         "size": "~6.5 ГБ",
         "main_file": "sd_xl_turbo_1.0_fp16.safetensors",
         "files": [
@@ -42,19 +64,18 @@ MODEL_CATALOG = [
         ],
     },
     {
-        "title": "FLUX.1-schnell (Q4_K_S · Фотореализм)",
-        "desc": "Высокая детализация по тексту (4 шага, CFG 1.0). Включает CLIP-L, T5-XXL и FLUX VAE.",
+        "title": "FLUX.1-schnell (Q4_K_S · 12+ ГБ VRAM · Только текст)",
+        "desc": "Классическая генерация по тексту с высокой детализацией (4 шага, CFG 1.0). Для карт от 12 ГБ VRAM.",
         "size": "~11.5 ГБ",
         "main_file": "flux1-schnell-Q4_K_S.gguf",
         "files": [
             ("models", "flux1-schnell-Q4_K_S.gguf", f"{HF}/city96/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-Q4_K_S.gguf"),
             ("components", "clip_l.safetensors", f"{HF}/comfyanonymous/flux_text_encoders/resolve/main/clip_l.safetensors"),
             ("components", "t5xxl_fp8_e4m3fn.safetensors", f"{HF}/comfyanonymous/flux_text_encoders/resolve/main/t5xxl_fp8_e4m3fn.safetensors"),
-            ("components", "ae.safetensors", f"{HF}/camenduru/FLUX.1-dev-ungated/resolve/main/ae.safetensors"),
+            ("components", "ae.safetensors", f"{HF}/ffxvs/vae-flux/resolve/main/ae.safetensors"),
         ],
     },
 ]
-
 
 
 def ask_yes_no(parent, title: str, text: str) -> bool:

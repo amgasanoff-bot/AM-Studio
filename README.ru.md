@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v0.4.2-alpha`)
+# AM-Studio (`v0.5.0`)
 
 
 **AM-Studio** — лёгкое нативное десктопное приложение для Linux (Debian / Ubuntu / Kubuntu) для локальной генерации и редактирования изображений через **Vulkan** без Python-зависимостей PyTorch/CUDA и сложной ручной сборки.
@@ -12,7 +12,7 @@
 
 ---
 
-## Возможности `v0.4.2-alpha`
+## Возможности `v0.5.0`
 
 * **Встроенный «Менеджер моделей» (1-Click Download):**
   * Скачивание проверенных сборок прямо из интерфейса программы (`Fibo 2.0 Edit Turbo Q4_K_M / Q8_0`, `FLUX.1-schnell Q4_K_S`, `SDXL-Turbo 1.0`) вместе со всеми необходимыми энкодерами (`Qwen3-VL-4B`, `CLIP-L`, `T5-XXL`) и `VAE` (`flux2-vae`, `ae.safetensors`).
@@ -35,11 +35,11 @@
 
 ## Быстрая установка (Debian / Ubuntu / Kubuntu)
 
-1. Скачайте актуальный файл **`am-studio_0.4.2-alpha_amd64.deb`** со страницы [Releases](../../releases).
+1. Скачайте актуальный файл **`am-studio_0.5.0_amd64.deb`** со страницы [Releases](../../releases).
 2. Установите пакет (все системные зависимости `python3-pyqt6` и `libvulkan1` подтянутся автоматически):
 
 ```bash
-sudo apt install ./am-studio_0.4.2-alpha_amd64.deb
+sudo apt install ./am-studio_0.5.0_amd64.deb
 ```
 
 3. Запустите **AM-Studio** из меню приложений KDE/GNOME или из терминала командой:

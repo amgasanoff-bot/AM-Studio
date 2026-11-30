@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.4.0-alpha
+AM-Studio  v0.5.0
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -35,11 +35,28 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.4.0-alpha"
+APP_VERSION = "0.5.0"
+
+import json
+import urllib.request
 
 HOME = os.path.expanduser("~")
 AM_DIR = os.path.join(HOME, "AM-Studio")
-MODELS_DIR = os.path.join(AM_DIR, "models")
+CONFIG_PATH = os.path.join(AM_DIR, "config.json")
+DEFAULT_MODELS_DIR = os.path.join(AM_DIR, "models")
+
+def _load_models_dir() -> str:
+    try:
+        if os.path.isfile(CONFIG_PATH):
+            data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read())
+            custom = data.get("models_dir", "").strip()
+            if custom:
+                return custom
+    except Exception:
+        pass
+    return DEFAULT_MODELS_DIR
+
+MODELS_DIR = _load_models_dir()
 COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
 OUTPUTS_DIR = os.path.join(AM_DIR, "outputs")
 
@@ -176,6 +193,86 @@ class Collapsible(QtWidgets.QWidget):
 # ----------------------------------------------------------------------------
 # Главное окно
 # ----------------------------------------------------------------------------
+class CompareImageView(QtWidgets.QLabel):
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.before_pixmap = None
+        self.after_pixmap = None
+        self.split_enabled = False
+        self.split_ratio = 0.5
+        self._dragging = False
+        self.setMouseTracking(True)
+
+    def set_compare(self, before, after, enabled: bool) -> None:
+        self.before_pixmap = before
+        self.after_pixmap = after
+        self.split_enabled = bool(enabled and before and not before.isNull() and after and not after.isNull())
+        self.update()
+
+    def _image_rect(self) -> QtCore.QRect:
+        pm = self.after_pixmap if (self.after_pixmap and not self.after_pixmap.isNull()) else self.pixmap()
+        if pm is None or pm.isNull():
+            return self.rect()
+        sc = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return QtCore.QRect((self.width() - sc.width()) // 2, (self.height() - sc.height()) // 2, sc.width(), sc.height())
+
+    def _update_ratio(self, x: float) -> None:
+        r = self._image_rect()
+        if r.width() > 0:
+            self.split_ratio = max(0.02, min(0.98, (x - r.left()) / r.width()))
+            self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if self.split_enabled and e.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._update_ratio(e.position().x())
+            self.setCursor(Qt.CursorShape.SplitHCursor)
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self.split_enabled:
+            if self._dragging:
+                self._update_ratio(e.position().x())
+                return
+            r = self._image_rect()
+            sx = r.left() + int(r.width() * self.split_ratio)
+            self.setCursor(Qt.CursorShape.SplitHCursor if abs(e.position().x() - sx) <= 14 else Qt.CursorShape.ArrowCursor)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._dragging and e.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            return
+        super().mouseReleaseEvent(e)
+
+    def paintEvent(self, e) -> None:
+        if not self.split_enabled or not self.before_pixmap or not self.after_pixmap:
+            super().paintEvent(e)
+            return
+        pt = QtGui.QPainter(self)
+        pt.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+        r = self._image_rect()
+        if r.width() <= 0 or r.height() <= 0:
+            pt.end()
+            return
+        b_sc = self.before_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        a_sc = self.after_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        sw = int(r.width() * self.split_ratio)
+        sx = r.left() + sw
+        pt.drawPixmap(r.topLeft(), a_sc)
+        if sw > 0:
+            pt.drawPixmap(QtCore.QRect(r.left(), r.top(), sw, r.height()), b_sc, QtCore.QRect(0, 0, sw, r.height()))
+        pt.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 230), 2))
+        pt.drawLine(sx, r.top(), sx, r.bottom())
+        cy = r.top() + r.height() // 2
+        pt.setBrush(QtGui.QColor(24, 26, 31, 220))
+        pt.drawEllipse(QtCore.QPoint(sx, cy), 15, 15)
+        pt.drawText(QtCore.QRect(sx - 15, cy - 15, 30, 30), Qt.AlignmentFlag.AlignCenter, "◀▶")
+        pt.end()
+
+
 class ArrowComboBox(QtWidgets.QComboBox):
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -201,9 +298,21 @@ class MainWindow(QtWidgets.QMainWindow):
             pick(self.vae_combo, "ae.safetensors")
             pick(self.clip_combo, "clip_l")
             pick(self.llm_combo, "t5xxl")
-        elif "fibo2" in model_name:
+        elif "klein-4b" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
             pick(self.vae_combo, "flux2")
-            pick(self.llm_combo, "qwen3", "mmproj")
+            pick(self.llm_combo, "qwen3-4b")
+        elif "klein-9b" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3-8b")
+        elif "fibo2" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3vl-4b", "mmproj")
             pick(self.llmvision_combo, "mmproj")
         elif "flux1" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo): cb.setCurrentIndex(0)
@@ -247,7 +356,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         for cb in (self.model_combo, self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo, self.res_combo):
             cb.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            cb.setMinimumContentsLength(18)
+            cb.setMinimumContentsLength(10)
         self.model_combo.currentIndexChanged.connect(self._auto_select_components)
         self._apply_placeholder()
 
@@ -470,6 +579,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cfg_slider.valueChanged.connect(lambda i: self.cfg_val.setText(f"{i/10:.1f}"))
         col_sliders.addWidget(self._row(self._label("CFG", ""), self.cfg_slider, self.cfg_val))
 
+        self.last_seed: int | None = None
+        self.seed_spin = QtWidgets.QSpinBox()
+        self.seed_spin.setMaximumWidth(92)
+        self.seed_spin.setRange(-1, 2147483647)
+        self.seed_spin.setValue(-1)
+        self.seed_spin.setSpecialValueText("-1 (авто)" if get_lang() == "ru" else "-1 (random)")
+        self.seed_spin.setToolTip("Seed генерации (-1 = случайный каждый раз)" if get_lang() == "ru" else "Generation seed (-1 = random)")
+        self.btn_seed_rnd = self._btn("🎲", lambda: self.seed_spin.setValue(-1))
+        self.btn_seed_rnd.setFixedSize(28, 28)
+        self.btn_seed_rnd.setToolTip("Сбросить на случайный (-1)" if get_lang() == "ru" else "Reset to random (-1)")
+        self.btn_seed_last = self._btn("📌", self._use_last_seed)
+        self.btn_seed_last.setFixedSize(28, 28)
+        self.btn_seed_last.setEnabled(False)
+        self.btn_seed_last.setToolTip("Зафиксировать последний использованный Seed" if get_lang() == "ru" else "Lock last used Seed")
+        col_sliders.addWidget(self._row(self._label("Seed", ""), self.seed_spin, self.btn_seed_rnd, self.btn_seed_last))
+
         params_row.addLayout(col_res, 1)
         params_row.addLayout(col_sliders, 1)
         v.addLayout(params_row)
@@ -514,11 +639,21 @@ class MainWindow(QtWidgets.QMainWindow):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
 
+        top_bar = QtWidgets.QHBoxLayout()
+        top_bar.setContentsMargins(0, 0, 0, 0)
         self.center_title = QtWidgets.QLabel(tr("preview"))
         self.center_title.setObjectName("centerTitle")
-        v.addWidget(self.center_title)
+        self.btn_split_compare = self._btn("◫ До / После" if get_lang() == "ru" else "◫ Before / After")
+        self.btn_split_compare.setCheckable(True)
+        self.btn_split_compare.setChecked(True)
+        self.btn_split_compare.setVisible(False)
+        self.btn_split_compare.setMinimumHeight(28)
+        self.btn_split_compare.toggled.connect(lambda _: self._render_image())
+        top_bar.addWidget(self.center_title, 1)
+        top_bar.addWidget(self.btn_split_compare)
+        v.addLayout(top_bar)
 
-        self.image_view = QtWidgets.QLabel("Изображение появится здесь после генерации")
+        self.image_view = CompareImageView("Изображение появится здесь после генерации")
         self.image_view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_view.setObjectName("imageView")
         self.image_view.setMinimumSize(360, 360)
@@ -527,11 +662,13 @@ class MainWindow(QtWidgets.QMainWindow):
                                      QtWidgets.QSizePolicy.Policy.Expanding)
         v.addWidget(self.image_view, stretch=1)
 
+        self.edit_cur_btn = self._btn("✏️ Редактировать это фото" if get_lang() == "ru" else "✏️ Edit this photo", self.edit_current_image)
+        self.edit_cur_btn.setEnabled(False)
         self.save_btn = self._btn(tr("save_as"), self.save_as)
         self.save_btn.setEnabled(False)
         self.del_btn = self._btn(tr("delete"), self.delete_current_image)
         self.del_btn.setEnabled(False)
-        v.addWidget(self._row(self.save_btn, self.del_btn))
+        v.addWidget(self._row(self.edit_cur_btn, self.save_btn, self.del_btn))
         return w
 
         return scroll
@@ -750,6 +887,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self._append_log("!! Не удалось запустить процесс.")
             self._reset_buttons()
 
+    def _use_last_seed(self) -> None:
+        if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
+            self.seed_spin.setValue(self.last_seed)
+
     def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength):
         vae = self.vae_combo.currentData()
         clip = self.clip_combo.currentData()
@@ -770,6 +911,8 @@ class MainWindow(QtWidgets.QMainWindow):
         args += ["-W", str(W), "-H", str(H)]
         args += ["--steps", str(steps)]
         args += ["--cfg-scale", f"{cfg}"]
+        seed_val = self.seed_spin.value() if hasattr(self, "seed_spin") else -1
+        args += ["--seed", str(seed_val)]
         args += ["-o", self.out_path]
 
         if edit_mode and self.input_image_path:
@@ -814,6 +957,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _parse_progress(self, line: str) -> None:
         low = line.lower()
+        sm = re.search(r"\bseed\s*[:=]\s*(\d+)", low)
+        if sm:
+            try:
+                self.last_seed = int(sm.group(1))
+                if hasattr(self, "btn_seed_last"):
+                    self.btn_seed_last.setEnabled(True)
+                    self.btn_seed_last.setToolTip(f"Подставить последний Seed: {self.last_seed}" if get_lang() == "ru" else f"Use last Seed: {self.last_seed}")
+            except Exception:
+                pass
+        if "loading tensors completed" in low or "failed to allocate pinned memory" in low:
+            if getattr(self, "_stage", "load") == "load":
+                self.progress.setFormat("Прогрев Vulkan и загрузка в память (подождите 30–60 сек)…" if get_lang() == "ru" else "Warming up Vulkan & memory (please wait 30–60s)…")
+            return
         if "generating image" in low or "sampling" in low:
             self._stage = "sample"
             self.progress.setRange(0, 100)
@@ -866,10 +1022,19 @@ class MainWindow(QtWidgets.QMainWindow):
     def _apply_placeholder(self) -> None:
         self.current_pixmap = None
         self.current_image_path = None
+        self.image_view.set_compare(None, None, False)
+        if hasattr(self, "btn_split_compare"):
+            self.btn_split_compare.setVisible(False)
         self.image_view.setText("Изображение появится здесь после генерации")
         self.image_view.setPixmap(QPixmap())
+        if hasattr(self, "edit_cur_btn"):
+            self.edit_cur_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
         self.del_btn.setEnabled(False)
+
+    def edit_current_image(self) -> None:
+        if self.current_image_path and os.path.isfile(self.current_image_path):
+            self._set_input_image(self.current_image_path)
 
     def display_image(self, path: str) -> None:
         pix = QPixmap(path)
@@ -879,19 +1044,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.current_pixmap = pix
         self.current_image_path = path
         self.image_view.setText("")
+        if hasattr(self, "edit_cur_btn"):
+            self.edit_cur_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
         self.center_title.setText(os.path.basename(path))
+        can_cmp = bool(self.btn_edit.isChecked() and self.input_image_path and os.path.isfile(self.input_image_path) and os.path.abspath(path) != os.path.abspath(self.input_image_path))
+        if hasattr(self, "btn_split_compare"):
+            self.btn_split_compare.setVisible(can_cmp)
+            if can_cmp:
+                self.btn_split_compare.setChecked(True)
         self._render_image()
 
     def _render_image(self) -> None:
         if self.current_pixmap is None or self.current_pixmap.isNull():
             return
-        target = self.image_view.size()
-        scaled = self.current_pixmap.scaled(
-            target, Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation)
+        scaled = self.current_pixmap.scaled(self.image_view.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         self.image_view.setPixmap(scaled)
+        can_cmp = bool(hasattr(self, "btn_split_compare") and self.btn_split_compare.isVisible() and self.btn_split_compare.isChecked() and self.input_image_path and os.path.isfile(self.input_image_path))
+        self.image_view.set_compare(QPixmap(self.input_image_path) if can_cmp else None, self.current_pixmap, can_cmp)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -953,10 +1124,11 @@ class MainWindow(QtWidgets.QMainWindow):
         d.exec()
         self.refresh_models()
         self.refresh_components()
-        self._auto_select_components()
         if d.installed_main_file:
             i = self.model_combo.findText(d.installed_main_file)
-            if i >= 0: self.model_combo.setCurrentIndex(i)
+            if i >= 0:
+                self.model_combo.setCurrentIndex(i)
+        self._auto_select_components()
 
     def _apply_preset(self, idx: int) -> None:
         if idx <= 0 or idx >= len(PRESETS):
@@ -978,51 +1150,85 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reopen = MainWindow()
         self._reopen.show()
 
+    def _set_models_dir(self, new_dir: str, lbl_widget=None) -> None:
+        global MODELS_DIR, COMPONENTS_DIR
+        MODELS_DIR = new_dir
+        COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
+        ensure_dirs()
+        os.makedirs(AM_DIR, exist_ok=True)
+        data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read()) if os.path.isfile(CONFIG_PATH) else {}
+        data["models_dir"] = "" if os.path.abspath(new_dir) == os.path.abspath(DEFAULT_MODELS_DIR) else new_dir
+        open(CONFIG_PATH, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+        if lbl_widget is not None:
+            lbl_widget.setText(MODELS_DIR)
+        self.refresh_models()
+        self.refresh_components()
+        self._auto_select_components()
+
+    def _check_github_updates(self, parent_dlg) -> None:
+        is_ru = get_lang() == "ru"
+        gh_api = "https://api.github." + "com/repos/amgasanoff-bot/AM-Studio/releases/latest"
+        gh_rel = "https://github." + "com/amgasanoff-bot/AM-Studio/releases"
+        try:
+            req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
+            info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
+            tag = str(info.get("tag_name", "")).strip()
+            def _vtuple(s): return tuple(int(x) for x in re.findall(r"\d+", s))
+            if tag and _vtuple(tag) > _vtuple(APP_VERSION):
+                box = QtWidgets.QMessageBox(parent_dlg)
+                box.setWindowTitle("Обновление" if is_ru else "Update")
+                box.setText(f"Доступна новая версия: {tag} (текущая {APP_VERSION})." if is_ru else f"New version available: {tag} (current {APP_VERSION}).")
+                b_open = box.addButton("Открыть GitHub" if is_ru else "Open GitHub", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("Позже" if is_ru else "Later", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() == b_open:
+                    QDesktopServices.openUrl(QUrl(info.get("html_url") or gh_rel))
+            else:
+                QtWidgets.QMessageBox.information(parent_dlg, "Обновление" if is_ru else "Update", f"Установлена актуальная версия ({APP_VERSION})." if is_ru else f"Latest version installed ({APP_VERSION}).")
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(parent_dlg, "Обновление" if is_ru else "Update", str(exc))
+
     def show_about(self) -> None:
         is_ru = get_lang() == "ru"
         dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Справка — AM-Studio" if is_ru else "About — AM-Studio")
-        dlg.setMinimumWidth(480)
+        dlg.setWindowTitle("Справка и настройки — AM-Studio" if is_ru else "Help & Settings — AM-Studio")
+        dlg.setMinimumWidth(520)
         lay = QtWidgets.QVBoxLayout(dlg)
-        lay.setSpacing(12)
-        body = QtWidgets.QLabel(
+        guide = (
             f"<h3>AM-Studio {APP_VERSION}</h3>"
-            "<p>Лёгкая нативная графическая оболочка для локальной генерации и редактирования изображений в Linux поверх движка <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
-            "<p><b>Быстрая справка:</b></p>"
+            "<p>Нативная студия для генерации и реставрации фото поверх <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
             "<ul>"
-            "<li><b>Основные модели (.gguf / .safetensors):</b> кладите в <code>~/AM-Studio/models/</code> или скачивайте через встроенный Менеджер моделей.</li>"
-            "<li><b>Компоненты (VAE, CLIP, Qwen3-VL, T5):</b> кладите в <code>~/AM-Studio/models/components/</code> (подставляются автоматически).</li>"
-            "<li><b>Fibo 2.0 Edit Turbo:</b> оптимально Steps = 4–6, CFG Scale = 1.0. В режиме редактирования исходное фото передаётся как референс (-r) с сохранением лиц и композиции.</li>"
-            "<li><b>SDXL-Turbo / FLUX Schnell:</b> оптимально Steps = 4, CFG Scale = 1.0–1.5.</li>"
-            "<li><b>Горячие клавиши:</b> можно перетаскивать фото прямо в окно; удалять кадры можно кнопкой «Удалить» или клавишей Delete.</li>"
+            "<li><b>Модели:</b> нажмите <i>«Скачать модели…»</i>. Для карт 6–8 ГБ — <b>FLUX.2 Klein 4B</b> или <b>SDXL-Turbo</b>; для реставрации — <b>Fibo 2.0 Edit Turbo</b>.</li>"
+            "<li><b>Параметры:</b> для Turbo/FLUX держите <b>Steps = 4–6</b>, <b>CFG = 1.0</b>. Кнопка <b>📌</b> фиксирует последний <b>Seed</b>.</li>"
+            "<li><b>Редактирование:</b> перетащите фото или нажмите <i>«✏️ Редактировать это фото»</i> — после обработки появится шторка <b>◫ До / После</b>.</li>"
             "</ul>"
-            "<p><b>GitHub:</b> <a href='https://github.com/amgasanoff-bot/AM-Studio' style='color:#ef5350;'>https://github.com/amgasanoff-bot/AM-Studio</a></p><p style='color:#9aa0a6;'>Движок: stable-diffusion.cpp (Vulkan) · Интерфейс: Python / PyQt6</p>"
-            if is_ru else
+        ) if is_ru else (
             f"<h3>AM-Studio {APP_VERSION}</h3>"
-            "<p>Lightweight native Linux GUI for local image generation and editing powered by <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
-            "<p><b>Quick Guide:</b></p>"
+            "<p>Native studio for local image generation and photo restoration powered by <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
             "<ul>"
-            "<li><b>Base models (.gguf / .safetensors):</b> place in <code>~/AM-Studio/models/</code> or download via the built-in Model Manager.</li>"
-            "<li><b>Components (VAE, CLIP, Qwen3-VL, T5):</b> place in <code>~/AM-Studio/models/components/</code> (auto-selected).</li>"
-            "<li><b>Fibo 2.0 Edit Turbo:</b> optimal Steps = 4–6, CFG Scale = 1.0. In Edit Photo mode the input image is passed as reference (-r) preserving facial identity.</li>"
-            "<li><b>SDXL-Turbo / FLUX Schnell:</b> optimal Steps = 4, CFG Scale = 1.0–1.5.</li>"
-            "<li><b>Shortcuts:</b> drag and drop photos directly into the window; delete images with the Delete button or Delete key.</li>"
+            "<li><b>Models:</b> click <i>«Download models…»</i>. Use <b>FLUX.2 Klein 4B</b> or <b>SDXL-Turbo</b> for 6–8 GB VRAM; <b>Fibo 2.0 Edit Turbo</b> for photo restoration.</li>"
+            "<li><b>Parameters:</b> use <b>Steps = 4–6</b>, <b>CFG = 1.0</b> for Turbo/FLUX. Click <b>📌</b> to lock the last <b>Seed</b>.</li>"
+            "<li><b>Editing:</b> drop any photo or click <i>«✏️ Edit this photo»</i> to compare results with the <b>◫ Before / After</b> slider.</li>"
             "</ul>"
-            "<p><b>GitHub:</b> <a href='https://github.com/amgasanoff-bot/AM-Studio' style='color:#ef5350;'>https://github.com/amgasanoff-bot/AM-Studio</a></p><p style='color:#9aa0a6;'>Backend: stable-diffusion.cpp (Vulkan) · UI: Python / PyQt6</p>"
         )
-        body.setWordWrap(True)
-        body.setOpenExternalLinks(True)
-        lay.addWidget(body)
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch(1)
-        ok_btn = QtWidgets.QPushButton("OK")
-        ok_btn.setObjectName("primaryBtn")
-        ok_btn.setMinimumSize(96, 32)
-        ok_btn.clicked.connect(dlg.accept)
-        row.addWidget(ok_btn)
-        lay.addLayout(row)
+        lbl = QtWidgets.QLabel(guide)
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(lbl)
+        gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
+        gl = QtWidgets.QVBoxLayout(gb)
+        pl = QtWidgets.QLabel(MODELS_DIR)
+        pl.setWordWrap(True)
+        gl.addWidget(pl)
+        b_chg = self._btn("📂 Изменить…" if is_ru else "📂 Change…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and self._set_models_dir(d, pl))
+        b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: self._set_models_dir(DEFAULT_MODELS_DIR, pl))
+        gl.addWidget(self._row(b_chg, b_rst))
+        lay.addWidget(gb)
+        b_upd = self._btn("🔄 Проверить обновления" if is_ru else "🔄 Check updates", lambda: self._check_github_updates(dlg))
+        b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
+        b_ok.setObjectName("primaryBtn")
+        lay.addWidget(self._row(b_upd, b_ok))
         dlg.exec()
-
 
     def _on_gallery_clicked(self, item) -> None:
         path = item.data(Qt.ItemDataRole.UserRole)
