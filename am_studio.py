@@ -35,26 +35,40 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 
 import json
 import urllib.request
+import threading
 
 HOME = os.path.expanduser("~")
 AM_DIR = os.path.join(HOME, "AM-Studio")
 CONFIG_PATH = os.path.join(AM_DIR, "config.json")
 DEFAULT_MODELS_DIR = os.path.join(AM_DIR, "models")
 
-def _load_theme() -> str:
+def _read_config() -> dict:
     try:
         if os.path.isfile(CONFIG_PATH):
-            data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read())
-            t = data.get("theme", "dark").strip().lower()
-            if t in ("dark", "light"):
-                return t
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.loads(f.read())
+                if isinstance(data, dict):
+                    return data
     except Exception:
         pass
-    return "dark"
+    return {}
+
+def _write_config(updates: dict) -> None:
+    os.makedirs(AM_DIR, exist_ok=True)
+    data = _read_config()
+    data.update(updates)
+    tmp_path = CONFIG_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False, indent=2))
+    os.replace(tmp_path, CONFIG_PATH)
+
+def _load_theme() -> str:
+    t = str(_read_config().get("theme", "dark")).strip().lower()
+    return t if t in ("dark", "light") else "dark"
 
 CURRENT_THEME = _load_theme()
 
@@ -62,23 +76,13 @@ def _save_theme(theme: str) -> None:
     global CURRENT_THEME
     CURRENT_THEME = theme
     try:
-        os.makedirs(AM_DIR, exist_ok=True)
-        data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read()) if os.path.isfile(CONFIG_PATH) else {}
-        data["theme"] = theme
-        open(CONFIG_PATH, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+        _write_config({"theme": theme})
     except Exception:
         pass
 
 def _load_models_dir() -> str:
-    try:
-        if os.path.isfile(CONFIG_PATH):
-            data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read())
-            custom = data.get("models_dir", "").strip()
-            if custom:
-                return custom
-    except Exception:
-        pass
-    return DEFAULT_MODELS_DIR
+    custom = str(_read_config().get("models_dir", "")).strip()
+    return custom if custom else DEFAULT_MODELS_DIR
 
 MODELS_DIR = _load_models_dir()
 COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
@@ -140,7 +144,7 @@ def list_files(directory: str, exts: tuple) -> list[str]:
 
 
 def ts_filename(prefix: str = "am") -> str:
-    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
     return os.path.join(OUTPUTS_DIR, f"{prefix}_{stamp}.png")
 
 
@@ -915,11 +919,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.start(self.sd_cli, args)
         if not self.process.waitForStarted(5000):
             self._append_log("!! Не удалось запустить процесс.")
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat("Ошибка запуска")
             self._reset_buttons()
 
     def _use_last_seed(self) -> None:
         if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
             self.seed_spin.setValue(self.last_seed)
+
+    def _prepare_edit_input(self, path: str) -> str:
+        reader = QtGui.QImageReader(path)
+        reader.setAutoTransform(True)
+        sz = reader.size()
+        max_side = 1536
+        if sz.isValid() and max(sz.width(), sz.height()) > max_side:
+            scaled_sz = sz.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio)
+            reader.setScaledSize(scaled_sz)
+            img = reader.read()
+            if not img.isNull():
+                os.makedirs(AM_DIR, exist_ok=True)
+                tmp_in = os.path.join(AM_DIR, ".tmp_edit_input.png")
+                img.save(tmp_in, "PNG")
+                self._append_log(f"[Info] Исходное фото сжато до {scaled_sz.width()}x{scaled_sz.height()} для защиты VRAM.")
+                return tmp_in
+        return path
 
     def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength):
         vae = self.vae_combo.currentData()
@@ -943,6 +967,7 @@ class MainWindow(QtWidgets.QMainWindow):
         args += ["--cfg-scale", f"{cfg}"]
         seed_val = self.seed_spin.value() if hasattr(self, "seed_spin") else -1
         args += ["--seed", str(seed_val)]
+        args += ["--vae-tiling"]
         args += ["-o", self.out_path]
 
         if edit_mode and self.input_image_path:
@@ -1066,8 +1091,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
 
+    def _load_bounded_pixmap(self, path: str, max_dim: int = 2048) -> QPixmap:
+        reader = QtGui.QImageReader(path)
+        reader.setAutoTransform(True)
+        sz = reader.size()
+        if sz.isValid() and max(sz.width(), sz.height()) > max_dim:
+            reader.setScaledSize(sz.scaled(max_dim, max_dim, Qt.AspectRatioMode.KeepAspectRatio))
+        img = reader.read()
+        return QPixmap.fromImage(img) if not img.isNull() else QPixmap()
+
     def display_image(self, path: str) -> None:
-        pix = QPixmap(path)
+        pix = self._load_bounded_pixmap(path, 2048)
         if pix.isNull():
             self.statusBar().showMessage("Не удалось открыть изображение.", 4000)
             return
@@ -1092,7 +1126,13 @@ class MainWindow(QtWidgets.QMainWindow):
         scaled = self.current_pixmap.scaled(self.image_view.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         self.image_view.setPixmap(scaled)
         can_cmp = bool(hasattr(self, "btn_split_compare") and self.btn_split_compare.isVisible() and self.btn_split_compare.isChecked() and self.input_image_path and os.path.isfile(self.input_image_path))
-        self.image_view.set_compare(QPixmap(self.input_image_path) if can_cmp else None, self.current_pixmap, can_cmp)
+        cmp_pix = None
+        if can_cmp:
+            if getattr(self, "_cached_cmp_path", None) != self.input_image_path or getattr(self, "_cached_cmp_pix", None) is None:
+                self._cached_cmp_path = self.input_image_path
+                self._cached_cmp_pix = self._load_bounded_pixmap(self.input_image_path, 2048)
+            cmp_pix = self._cached_cmp_pix
+        self.image_view.set_compare(cmp_pix, self.current_pixmap, can_cmp)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -1139,10 +1179,15 @@ class MainWindow(QtWidgets.QMainWindow):
             pass
         for name in files:
             full = os.path.join(OUTPUTS_DIR, name)
-            pix = QPixmap(full)
-            if pix.isNull():
+            reader = QtGui.QImageReader(full)
+            reader.setAutoTransform(True)
+            sz = reader.size()
+            if sz.isValid():
+                reader.setScaledSize(sz.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio))
+            img = reader.read()
+            if img.isNull():
                 continue
-            scaled = pix.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            scaled = QPixmap.fromImage(img)
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(scaled), name)
             item.setData(Qt.ItemDataRole.UserRole, full)
             item.setSizeHint(QtCore.QSize(112, 128))
@@ -1176,9 +1221,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def toggle_lang(self) -> None:
         nxt = "en" if get_lang() == "ru" else "ru"
         set_lang(nxt)
+        w = MainWindow()
+        w.show()
+        QtWidgets.QApplication.instance()._active_win = w
         self.close()
-        self._reopen = MainWindow()
-        self._reopen.show()
+        self.deleteLater()
 
     def _set_models_dir(self, new_dir: str, lbl_widget=None) -> None:
         global MODELS_DIR, COMPONENTS_DIR
@@ -1199,13 +1246,23 @@ class MainWindow(QtWidgets.QMainWindow):
         is_ru = get_lang() == "ru"
         gh_api = "https://api.github." + "com/repos/amgasanoff-bot/AM-Studio/releases/latest"
         gh_rel = "https://github." + "com/amgasanoff-bot/AM-Studio/releases"
-        try:
-            req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
-            info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
+        self.statusBar().showMessage("Проверка обновлений…" if is_ru else "Checking for updates…", 3000)
+        def _worker():
+            try:
+                req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
+                info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
+                QtCore.QTimer.singleShot(0, lambda: _on_done(info, None))
+            except Exception as exc:
+                QtCore.QTimer.singleShot(0, lambda: _on_done(None, str(exc)))
+        def _on_done(info, err):
+            target = parent_dlg if (parent_dlg and parent_dlg.isVisible()) else self
+            if err is not None:
+                QtWidgets.QMessageBox.warning(target, "Обновление" if is_ru else "Update", err)
+                return
             tag = str(info.get("tag_name", "")).strip()
             def _vtuple(s): return tuple(int(x) for x in re.findall(r"\d+", s))
             if tag and _vtuple(tag) > _vtuple(APP_VERSION):
-                box = QtWidgets.QMessageBox(parent_dlg)
+                box = QtWidgets.QMessageBox(target)
                 box.setWindowTitle("Обновление" if is_ru else "Update")
                 box.setText(f"Доступна новая версия: {tag} (текущая {APP_VERSION})." if is_ru else f"New version available: {tag} (current {APP_VERSION}).")
                 b_open = box.addButton("Открыть GitHub" if is_ru else "Open GitHub", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
@@ -1214,9 +1271,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 if box.clickedButton() == b_open:
                     QDesktopServices.openUrl(QUrl(info.get("html_url") or gh_rel))
             else:
-                QtWidgets.QMessageBox.information(parent_dlg, "Обновление" if is_ru else "Update", f"Установлена актуальная версия ({APP_VERSION})." if is_ru else f"Latest version installed ({APP_VERSION}).")
-        except Exception as exc:
-            QtWidgets.QMessageBox.warning(parent_dlg, "Обновление" if is_ru else "Update", str(exc))
+                QtWidgets.QMessageBox.information(target, "Обновление" if is_ru else "Update", f"Установлена актуальная версия ({APP_VERSION})." if is_ru else f"Latest version installed ({APP_VERSION}).")
+        threading.Thread(target=_worker, daemon=True).start()
 
     def show_settings(self) -> None:
         is_ru = get_lang() == "ru"
