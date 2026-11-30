@@ -45,6 +45,30 @@ AM_DIR = os.path.join(HOME, "AM-Studio")
 CONFIG_PATH = os.path.join(AM_DIR, "config.json")
 DEFAULT_MODELS_DIR = os.path.join(AM_DIR, "models")
 
+def _load_theme() -> str:
+    try:
+        if os.path.isfile(CONFIG_PATH):
+            data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read())
+            t = data.get("theme", "dark").strip().lower()
+            if t in ("dark", "light"):
+                return t
+    except Exception:
+        pass
+    return "dark"
+
+CURRENT_THEME = _load_theme()
+
+def _save_theme(theme: str) -> None:
+    global CURRENT_THEME
+    CURRENT_THEME = theme
+    try:
+        os.makedirs(AM_DIR, exist_ok=True)
+        data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read()) if os.path.isfile(CONFIG_PATH) else {}
+        data["theme"] = theme
+        open(CONFIG_PATH, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+    except Exception:
+        pass
+
 def _load_models_dir() -> str:
     try:
         if os.path.isfile(CONFIG_PATH):
@@ -278,8 +302,10 @@ class ArrowComboBox(QtWidgets.QComboBox):
         super().paintEvent(event)
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.width() - 26, 2, 24, self.height() - 4, QtGui.QColor("#22252a"))
-        painter.setPen(QtGui.QColor("#c0c4cc"))
+        bg_c = "#e8eaef" if CURRENT_THEME == "light" else "#22252a"
+        fg_c = "#374151" if CURRENT_THEME == "light" else "#c0c4cc"
+        painter.fillRect(self.width() - 26, 2, 24, self.height() - 4, QtGui.QColor(bg_c))
+        painter.setPen(QtGui.QColor(fg_c))
         painter.drawText(QtCore.QRect(self.width() - 26, 0, 22, self.height()), Qt.AlignmentFlag.AlignCenter, "▾")
         painter.end()
 
@@ -1198,6 +1224,26 @@ class MainWindow(QtWidgets.QMainWindow):
         dlg.setWindowTitle("Настройки — AM-Studio" if is_ru else "Settings — AM-Studio")
         dlg.setMinimumWidth(480)
         lay = QtWidgets.QVBoxLayout(dlg)
+        th_box = QtWidgets.QGroupBox("Тема оформления" if is_ru else "Appearance theme")
+        th_lay = QtWidgets.QHBoxLayout(th_box)
+        b_dark = self._btn("🌙 Тёмная" if is_ru else "🌙 Dark")
+        b_light = self._btn("☀️ Светлая" if is_ru else "☀️ Light")
+        for b, mode in ((b_dark, "dark"), (b_light, "light")):
+            b.setCheckable(True)
+            b.setChecked(CURRENT_THEME == mode)
+        def _switch_th(mode: str):
+            _save_theme(mode)
+            b_dark.setChecked(mode == "dark")
+            b_light.setChecked(mode == "light")
+            app = QtWidgets.QApplication.instance()
+            if app is not None:
+                apply_style(app, mode)
+        b_dark.clicked.connect(lambda: _switch_th("dark"))
+        b_light.clicked.connect(lambda: _switch_th("light"))
+        th_lay.addWidget(b_dark)
+        th_lay.addWidget(b_light)
+        lay.addWidget(th_box)
+
         gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
         gl = QtWidgets.QVBoxLayout(gb)
         pl = QtWidgets.QLabel(MODELS_DIR)
@@ -1286,7 +1332,58 @@ class MainWindow(QtWidgets.QMainWindow):
 # ----------------------------------------------------------------------------
 # Тёмная тема (QSS) в духе AMD Amuse
 # ----------------------------------------------------------------------------
-def apply_style(app: QtWidgets.QApplication) -> None:
+def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
+    if (theme or CURRENT_THEME) == "light":
+        light_qss = """
+        * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
+        QMainWindow, QWidget { background-color: #f3f4f7; color: #181a1f; }
+        QScrollArea { background: transparent; border: none; }
+        QScrollArea > QWidget > QWidget { background: transparent; }
+        QScrollBar:vertical { background: #e6e8ee; width: 10px; margin: 0; }
+        QScrollBar::handle:vertical { background: #c2c6d1; border-radius: 5px; min-height: 24px; }
+        QScrollBar::handle:vertical:hover { background: #a5abb8; }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        QScrollBar:horizontal { background: #e6e8ee; height: 10px; margin: 0; }
+        QScrollBar::handle:horizontal { background: #c2c6d1; border-radius: 5px; min-width: 24px; }
+        QStatusBar { background: #e9ebf0; color: #4b5563; border-top: 1px solid #d5d8e0; }
+        #appTitle { color: #111827; font-size: 17px; font-weight: 700; }
+        #groupTitle, .groupTitle { font-weight: 600; color: #4b5563; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+        #centerTitle { font-size: 14px; font-weight: 600; color: #1f2937; }
+        #hint, .hint { color: #6b7280; font-size: 12px; }
+        #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
+        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 6px; padding: 4px 8px; }
+        QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
+        QComboBox::drop-down { border: none; width: 22px; }
+        QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
+        QSlider::groove:horizontal { height: 4px; background: #d1d5db; border-radius: 2px; }
+        QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
+        QSlider::add-page:horizontal { background: #d1d5db; border-radius: 2px; }
+        QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: #ed1c24; }
+        QPushButton { background: #ffffff; color: #1f2937; border: 1px solid #cfd4df; border-radius: 7px; padding: 6px 12px; }
+        QPushButton:hover { background: #f9fafb; border-color: #9ca3af; }
+        QPushButton:disabled { color: #9ca3af; background: #eceef3; border-color: #dcdfe6; }
+        QPushButton:checked { background: #ed1c24; color: #ffffff; border-color: #ed1c24; }
+        #primaryBtn { background: #ed1c24; color: #ffffff; font-weight: 700; border: 1px solid #ed1c24; }
+        #primaryBtn:hover { background: #d9161e; }
+        #primaryBtn:disabled { background: #f3a6a9; color: #ffffff; border-color: #f3a6a9; }
+        QProgressBar { background: #ffffff; border: 1px solid #cfd4df; border-radius: 6px; text-align: center; color: #111827; }
+        QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #c8141b, stop:1 #ed1c24); border-radius: 5px; }
+        QPlainTextEdit, QTextEdit { background: #ffffff; border: 1px solid #cfd4df; border-radius: 7px; padding: 6px; color: #181a1f; }
+        #logView { font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: 12px; }
+        #collapsible { background: #ffffff; border: 1px solid #d5d8e0; border-radius: 8px; }
+        #collapsibleHeader { background: #ebedf2; text-align: left; padding: 8px 10px; border: none; font-weight: 600; color: #1f2937; }
+        #collapsibleHeader:hover { background: #e1e4ec; }
+        #imageView { background: #e5e7ed; border: 1px solid #cfd4df; border-radius: 10px; color: #6b7280; }
+        QGroupBox { border: 1px solid #d5d8e0; border-radius: 8px; margin-top: 8px; padding-top: 8px; font-weight: 600; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+        QTreeView, QListView, QListWidget { background: #ffffff; alternate-background-color: #f6f7fa; color: #181a1f; border: 1px solid #d5d8e0; border-radius: 8px; }
+        QHeaderView::section { background-color: #ebedf2; color: #374151; padding: 4px; border: none; border-right: 1px solid #d5d8e0; }
+        QListWidget::item { margin: 4px; border-radius: 6px; padding: 3px; }
+        QListWidget::item:hover { background: #f3f4f6; }
+        QListWidget::item:selected { background: #fee2e2; border: 1px solid #ed1c24; color: #111827; }
+        """
+        app.setStyleSheet(light_qss)
+        return
     qss = """
     * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
     QMainWindow, QWidget { background-color: #141518; color: #e8e8ea; }
