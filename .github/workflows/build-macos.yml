@@ -1,0 +1,53 @@
+name: Build macOS Portable (Metal)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyQt6 and PyInstaller
+        run: |
+          pip install --upgrade pip
+          pip install PyQt6 pyinstaller
+
+      - name: Build stable-diffusion.cpp (Apple Metal)
+        run: |
+          git clone --depth 1 --recursive https://github.com/leejet/stable-diffusion.cpp.git sd_src
+          cmake -S sd_src -B sd_build -DSD_METAL=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build sd_build --config Release -j$(sysctl -n hw.ncpu)
+          cp sd_build/bin/sd-cli ./sd-cli
+          chmod +x ./sd-cli
+
+      - name: Package AM-Studio with PyInstaller
+        run: |
+          pyinstaller --noconfirm --windowed --onedir --name "AM-Studio" \
+            --add-data "i18n.py:." \
+            --add-data "presets.py:." \
+            --add-data "model_manager.py:." \
+            --add-binary "sd-cli:." \
+            am_studio.py
+
+      - name: Create ZIP archive
+        run: |
+          VER=$(python3 -c 'import am_studio; print(am_studio.APP_VERSION)')
+          cd dist
+          zip -r -y "../AM-Studio-v${VER}-macos-arm64-metal.zip" "AM-Studio.app"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AM-Studio-macos-arm64-metal
+          path: AM-Studio-v*-macos-arm64-metal.zip
