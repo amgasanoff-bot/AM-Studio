@@ -432,7 +432,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # --- Заголовок ---
         head = QtWidgets.QLabel(f"  {APP_NAME}  ·  {APP_VERSION}")
         head.setObjectName("appTitle")
-        self.lang_btn = self._btn(get_lang().upper(), self.toggle_lang)
+        self.lang_btn = self._btn("EN" if get_lang() == "ru" else "RU", self.toggle_lang)
         self.lang_btn.setFixedSize(48, 28)
         self.lang_btn.setStyleSheet("padding: 0px; font-weight: bold;")
         self.lang_btn.setToolTip("Switch language / Сменить язык (RU/EN)")
