@@ -1054,6 +1054,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_error(self, err) -> None:
         self._append_log(f"!! Ошибка процесса: {err}")
+        self._reset_buttons()
 
     def _on_finished(self, code, exit_status) -> None:
         self.progress.setRange(0, 100)
