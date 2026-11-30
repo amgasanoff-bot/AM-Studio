@@ -1,4 +1,4 @@
-name: Build Windows Portable (Vulkan)
+name: Build Windows Portable & Installer (Vulkan)
 
 on:
   release:
@@ -55,18 +55,46 @@ jobs:
           Copy-Item "LICENSE" -Destination $distDir -Force
           Copy-Item "README.md" -Destination $distDir -Force
 
-          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.4.0-alpha" }
+          $appVer = python -c "import am_studio; print(am_studio.APP_VERSION)"
+          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v$appVer" }
           Compress-Archive -Path "$distDir\*" -DestinationPath "AM-Studio-$ver-win64-vulkan.zip" -Force
 
-      - name: Upload Windows ZIP to GitHub Release
+          @"
+          [Setup]
+          AppName=AM-Studio
+          AppVersion=$appVer
+          DefaultDirName={autopf}\AM-Studio
+          DefaultGroupName=AM-Studio
+          OutputDir=.
+          OutputBaseFilename=AM-Studio-$ver-Setup
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64compatible
+
+          [Files]
+          Source: "dist\AM-Studio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\AM-Studio"; Filename: "{app}\AM-Studio.exe"
+          Name: "{autodesktop}\AM-Studio"; Filename: "{app}\AM-Studio.exe"
+
+          [Run]
+          Filename: "{app}\AM-Studio.exe"; Description: "Launch AM-Studio"; Flags: nowait postinstall skipifsilent
+          "@ | Out-File -Encoding utf8 installer.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
+      - name: Upload Windows ZIP & Setup.exe to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: AM-Studio-*-win64-vulkan.zip
+          files: |
+            AM-Studio-*-win64-vulkan.zip
+            AM-Studio-*-Setup.exe
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AM-Studio-win64-vulkan
-          path: AM-Studio-*-win64-vulkan.zip
-
+          path: |
+            AM-Studio-*-win64-vulkan.zip
+            AM-Studio-*-Setup.exe
