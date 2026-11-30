@@ -655,7 +655,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.progress)
 
         # --- Логи (сворачиваемый) ---
-        self.logs_box = Collapsible("Логи  sd-cli", expanded=False)
+        self.logs_box = Collapsible("Логи sd-cli" if get_lang() == "ru" else "Logs (sd-cli)", expanded=False)
         self.log_view = QtWidgets.QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumHeight(160)
