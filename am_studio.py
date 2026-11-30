@@ -406,11 +406,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lang_btn.setFixedSize(48, 28)
         self.lang_btn.setStyleSheet("padding: 0px; font-weight: bold;")
         self.lang_btn.setToolTip("Switch language / Сменить язык (RU/EN)")
+        settings_btn = self._btn("⚙", self.show_settings)
+        settings_btn.setFixedSize(30, 28)
+        settings_btn.setStyleSheet("padding: 0px; font-size: 14px;")
+        settings_btn.setToolTip("Настройки / Settings")
         help_btn = self._btn("?", self.show_about)
         help_btn.setFixedSize(30, 28)
         help_btn.setStyleSheet("padding: 0px; font-weight: bold;")
-        help_btn.setToolTip("Help / Справка")
-        v.addWidget(self._row(head, self.lang_btn, help_btn))
+        help_btn.setToolTip("Справка / Help")
+        v.addWidget(self._row(head, self.lang_btn, settings_btn, help_btn))
 
         # --- Модель ---
         v.addWidget(self._label("ОСНОВНАЯ МОДЕЛЬ" if get_lang() == "ru" else "BASE MODEL", "groupTitle"))
@@ -1188,46 +1192,61 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:
             QtWidgets.QMessageBox.warning(parent_dlg, "Обновление" if is_ru else "Update", str(exc))
 
+    def show_settings(self) -> None:
+        is_ru = get_lang() == "ru"
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Настройки — AM-Studio" if is_ru else "Settings — AM-Studio")
+        dlg.setMinimumWidth(480)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
+        gl = QtWidgets.QVBoxLayout(gb)
+        pl = QtWidgets.QLabel(MODELS_DIR)
+        pl.setWordWrap(True)
+        pl.setStyleSheet("color: #9ecbff; font-family: monospace;")
+        gl.addWidget(pl)
+        b_chg = self._btn("📂 Изменить папку…" if is_ru else "📂 Change folder…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and self._set_models_dir(d, pl))
+        b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: self._set_models_dir(DEFAULT_MODELS_DIR, pl))
+        gl.addWidget(self._row(b_chg, b_rst))
+        lay.addWidget(gb)
+        b_upd = self._btn("🔄 Проверить обновления" if is_ru else "🔄 Check for updates", lambda: self._check_github_updates(dlg))
+        b_ok = self._btn("Готово" if is_ru else "Done", dlg.accept)
+        b_ok.setObjectName("primaryBtn")
+        lay.addWidget(self._row(b_upd, b_ok))
+        dlg.exec()
+
     def show_about(self) -> None:
         is_ru = get_lang() == "ru"
         dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Справка и настройки — AM-Studio" if is_ru else "Help & Settings — AM-Studio")
-        dlg.setMinimumWidth(520)
+        dlg.setWindowTitle("Справка — AM-Studio" if is_ru else "Help — AM-Studio")
+        dlg.setMinimumWidth(500)
         lay = QtWidgets.QVBoxLayout(dlg)
         guide = (
             f"<h3>AM-Studio {APP_VERSION}</h3>"
-            "<p>Нативная студия для генерации и реставрации фото поверх <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
+            "<p>Нативная студия для локальной генерации и реставрации фото поверх <b>stable-diffusion.cpp (Vulkan / Metal)</b>.</p>"
             "<ul>"
-            "<li><b>Модели:</b> нажмите <i>«Скачать модели…»</i>. Для карт 6–8 ГБ — <b>FLUX.2 Klein 4B</b> или <b>SDXL-Turbo</b>; для реставрации — <b>Fibo 2.0 Edit Turbo</b>.</li>"
-            "<li><b>Параметры:</b> для Turbo/FLUX держите <b>Steps = 4–6</b>, <b>CFG = 1.0</b>. Кнопка <b>📌</b> фиксирует последний <b>Seed</b>.</li>"
-            "<li><b>Редактирование:</b> перетащите фото или нажмите <i>«✏️ Редактировать это фото»</i> — после обработки появится шторка <b>◫ До / После</b>.</li>"
+            "<li><b>1. Модели:</b> нажмите <i>«Скачать модели…»</i>. Для карт 6–8 ГБ — <b>FLUX.2 Klein 4B</b> или <b>SDXL-Turbo</b>; для реставрации — <b>Fibo 2.0 Edit Turbo</b>.</li>"
+            "<li><b>2. Параметры:</b> для Turbo/FLUX держите <b>Steps = 4–6</b>, <b>CFG = 1.0</b>. Кнопка <b>📌</b> фиксирует последний <b>Seed</b>.</li>"
+            "<li><b>3. Редактирование:</b> перетащите фото или нажмите <i>«✏️ Редактировать это фото»</i> — после обработки появится шторка <b>◫ До / После</b>.</li>"
+            "<li><b>4. Настройки:</b> сменить папку моделей и проверить обновления можно по кнопке <b>⚙</b> вверху.</li>"
             "</ul>"
         ) if is_ru else (
             f"<h3>AM-Studio {APP_VERSION}</h3>"
-            "<p>Native studio for local image generation and photo restoration powered by <b>stable-diffusion.cpp (Vulkan)</b>.</p>"
+            "<p>Native studio for local image generation and photo restoration powered by <b>stable-diffusion.cpp (Vulkan / Metal)</b>.</p>"
             "<ul>"
-            "<li><b>Models:</b> click <i>«Download models…»</i>. Use <b>FLUX.2 Klein 4B</b> or <b>SDXL-Turbo</b> for 6–8 GB VRAM; <b>Fibo 2.0 Edit Turbo</b> for photo restoration.</li>"
-            "<li><b>Parameters:</b> use <b>Steps = 4–6</b>, <b>CFG = 1.0</b> for Turbo/FLUX. Click <b>📌</b> to lock the last <b>Seed</b>.</li>"
-            "<li><b>Editing:</b> drop any photo or click <i>«✏️ Edit this photo»</i> to compare results with the <b>◫ Before / After</b> slider.</li>"
+            "<li><b>1. Models:</b> click <i>«Download models…»</i>. Use <b>FLUX.2 Klein 4B</b> or <b>SDXL-Turbo</b> for 6–8 GB VRAM; <b>Fibo 2.0 Edit Turbo</b> for photo restoration.</li>"
+            "<li><b>2. Parameters:</b> use <b>Steps = 4–6</b>, <b>CFG = 1.0</b> for Turbo/FLUX. Click <b>📌</b> to lock the last <b>Seed</b>.</li>"
+            "<li><b>3. Editing:</b> drop any photo or click <i>«✏️ Edit this photo»</i> to compare results with the <b>◫ Before / After</b> slider.</li>"
+            "<li><b>4. Settings:</b> change models folder or check for updates via the <b>⚙</b> button at the top.</li>"
             "</ul>"
         )
         lbl = QtWidgets.QLabel(guide)
         lbl.setWordWrap(True)
         lbl.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(lbl)
-        gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
-        gl = QtWidgets.QVBoxLayout(gb)
-        pl = QtWidgets.QLabel(MODELS_DIR)
-        pl.setWordWrap(True)
-        gl.addWidget(pl)
-        b_chg = self._btn("📂 Изменить…" if is_ru else "📂 Change…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and self._set_models_dir(d, pl))
-        b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: self._set_models_dir(DEFAULT_MODELS_DIR, pl))
-        gl.addWidget(self._row(b_chg, b_rst))
-        lay.addWidget(gb)
-        b_upd = self._btn("🔄 Проверить обновления" if is_ru else "🔄 Check updates", lambda: self._check_github_updates(dlg))
+        b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff-bot/AM-Studio")))
         b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
         b_ok.setObjectName("primaryBtn")
-        lay.addWidget(self._row(b_upd, b_ok))
+        lay.addWidget(self._row(b_gh, b_ok))
         dlg.exec()
 
     def _on_gallery_clicked(self, item) -> None:
