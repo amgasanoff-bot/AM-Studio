@@ -503,7 +503,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.input_label = QtWidgets.QLabel("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
         self.input_label.setObjectName("hint")
         self.input_label.setWordWrap(True)
-        self.btn_choose_photo = self._btn("Выбрать…" if get_lang() == "ru" else "Choose…", self.choose_input_image)
+        self.btn_choose_photo = self._btn("📁 Выбрать" if get_lang() == "ru" else "📁 Choose", self.choose_input_image)
         self.btn_choose_photo.setMinimumHeight(32)
         self.btn_clear_photo = self._btn("✕", self.clear_input_image)
         self.btn_clear_photo.setFixedSize(30, 32)
@@ -697,15 +697,44 @@ class MainWindow(QtWidgets.QMainWindow):
                                      QtWidgets.QSizePolicy.Policy.Expanding)
         v.addWidget(self.image_view, stretch=1)
 
-        self.edit_cur_btn = self._btn("✏️ Редактировать это фото" if get_lang() == "ru" else "✏️ Edit this photo", self.edit_current_image)
+        is_ru = get_lang() == "ru"
+        self.btn_rot_left = self._btn("⟲", lambda: self.rotate_current_view(-90))
+        self.btn_rot_left.setToolTip("Повернуть влево на 90°" if is_ru else "Rotate 90° CCW")
+        self.btn_rot_left.setEnabled(False)
+
+        self.btn_rot_right = self._btn("⟳", lambda: self.rotate_current_view(90))
+        self.btn_rot_right.setToolTip("Повернуть вправо на 90°" if is_ru else "Rotate 90° CW")
+        self.btn_rot_right.setEnabled(False)
+
+        self.edit_cur_btn = self._btn("✏", self.edit_current_image)
+        self.edit_cur_btn.setToolTip("Редактировать это фото" if is_ru else "Edit this photo")
         self.edit_cur_btn.setEnabled(False)
-        self.upscale_cur_btn = self._btn("🔍 Апскейл" if get_lang() == "ru" else "🔍 Upscale", self.upscale_current_image)
-        self.upscale_cur_btn.setEnabled(False)
-        self.save_btn = self._btn(tr("save_as"), self.save_as)
+        self.btn_rot_left.setEnabled(False)
+        self.btn_rot_right.setEnabled(False)
+
+        self.upscale_2x_btn = self._btn("2x", lambda: self.upscale_current_image(2))
+        self.upscale_2x_btn.setToolTip("Апскейл 2x (ESRGAN)" if is_ru else "Upscale 2x (ESRGAN)")
+        self.upscale_2x_btn.setEnabled(False)
+
+        self.upscale_4x_btn = self._btn("4x", lambda: self.upscale_current_image(4))
+        self.upscale_4x_btn.setToolTip("Апскейл 4x (ESRGAN)" if is_ru else "Upscale 4x (ESRGAN)")
+        self.upscale_4x_btn.setEnabled(False)
+
+        self.save_btn = self._btn("💾", self.save_as)
+        self.save_btn.setToolTip("Сохранить как..." if is_ru else "Save as...")
         self.save_btn.setEnabled(False)
-        self.del_btn = self._btn(tr("delete"), self.delete_current_image)
+
+        self.del_btn = self._btn("🗑", self.delete_current_image)
+        self.del_btn.setToolTip("Удалить изображение" if is_ru else "Delete image")
         self.del_btn.setEnabled(False)
-        v.addWidget(self._row(self.edit_cur_btn, self.upscale_cur_btn, self.save_btn, self.del_btn))
+
+        for b in (self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
+                  self.upscale_2x_btn, self.upscale_4x_btn, self.save_btn, self.del_btn):
+            b.setMinimumHeight(30)
+            b.setStyleSheet("padding: 0px 8px; font-size: 13px; font-weight: 600;")
+
+        v.addWidget(self._row(self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
+                              self.upscale_2x_btn, self.upscale_4x_btn, self.save_btn, self.del_btn))
         return w
 
         return scroll
@@ -829,6 +858,39 @@ class MainWindow(QtWidgets.QMainWindow):
             qs.setValue("last_input_dir", os.path.dirname(path))
             self._set_input_image(path)
 
+    def rotate_current_view(self, angle: int) -> None:
+        cur = getattr(self, "current_image_path", None)
+        if cur and self.input_image_path and os.path.abspath(cur) == os.path.abspath(self.input_image_path):
+            self.rotate_input_image(angle)
+            return
+        if not cur or not os.path.isfile(cur):
+            return
+        img = QtGui.QImage(cur)
+        if img.isNull():
+            return
+        rot = img.transformed(QtGui.QTransform().rotate(angle), Qt.TransformationMode.SmoothTransformation)
+        if rot.save(cur):
+            self.display_image(cur)
+            if hasattr(self, "_refresh_gallery"):
+                self._refresh_gallery()
+
+    def rotate_input_image(self, angle: int) -> None:
+        import tempfile
+        if not self.input_image_path or not os.path.isfile(self.input_image_path):
+            return
+        img = QtGui.QImage(self.input_image_path)
+        if img.isNull():
+            return
+        rot = img.transformed(QtGui.QTransform().rotate(angle), Qt.TransformationMode.SmoothTransformation)
+        tmp_dir = os.path.join(tempfile.gettempdir(), "am-studio-input")
+        os.makedirs(tmp_dir, exist_ok=True)
+        base_no_ext = os.path.splitext(os.path.basename(self.input_image_path))[0]
+        if base_no_ext.endswith("_rot"):
+            base_no_ext = base_no_ext[:-4]
+        out_path = os.path.join(tmp_dir, f"{base_no_ext}_rot.png")
+        if rot.save(out_path, "PNG"):
+            self._set_input_image(out_path)
+
     def _set_input_image(self, path: str) -> None:
         if not os.path.isfile(path) or not path.lower().endswith(IMAGE_EXTS):
             self.statusBar().showMessage("Не поддерживаемый файл изображения." if get_lang() == "ru" else "Unsupported image file.", 4000)
@@ -839,8 +901,20 @@ class MainWindow(QtWidgets.QMainWindow):
             if hasattr(self, "strength_widget"):
                 m = self.model_combo.currentText().lower()
                 self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
+        import tempfile
+        reader = QtGui.QImageReader(path)
+        reader.setAutoTransform(True)
+        qimg = reader.read()
+        if not qimg.isNull() and reader.transformation() != QtGui.QImageIOHandler.Transformation.TransformationNone:
+            tmp_dir = os.path.join(tempfile.gettempdir(), "am-studio-input")
+            os.makedirs(tmp_dir, exist_ok=True)
+            base_no_ext = os.path.splitext(os.path.basename(path))[0]
+            exif_fixed = os.path.join(tmp_dir, f"{base_no_ext}_oriented.png")
+            qimg.save(exif_fixed, "PNG")
+            path = exif_fixed
+
         self.input_image_path = path
-        pm = QPixmap(path)
+        pm = QPixmap.fromImage(qimg) if not qimg.isNull() else QPixmap(path)
         orig_w, orig_h = pm.width(), pm.height()
         if not pm.isNull() and hasattr(self, "input_thumb"):
             self.input_thumb.setText("")
@@ -1106,8 +1180,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _reset_buttons(self) -> None:
         self.generate_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
-        if hasattr(self, "upscale_cur_btn") and getattr(self, "current_image_path", None):
-            self.upscale_cur_btn.setEnabled(True)
+        if hasattr(self, "upscale_2x_btn") and getattr(self, "current_image_path", None):
+            self.upscale_2x_btn.setEnabled(True)
+            self.upscale_4x_btn.setEnabled(True)
 
     # -------------------------------------------------------------- image ----
     def _apply_placeholder(self) -> None:
@@ -1120,8 +1195,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.setPixmap(QPixmap())
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(False)
-        if hasattr(self, "upscale_cur_btn"):
-            self.upscale_cur_btn.setEnabled(False)
+        self.btn_rot_left.setEnabled(False)
+        self.btn_rot_right.setEnabled(False)
+        if hasattr(self, "upscale_2x_btn"):
+            self.upscale_2x_btn.setEnabled(False)
+            self.upscale_4x_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
         self.del_btn.setEnabled(False)
 
@@ -1129,7 +1207,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
 
-    def upscale_current_image(self) -> None:
+    def upscale_current_image(self, mult: int = 2) -> None:
         if not self.current_image_path or not os.path.isfile(self.current_image_path):
             return
         if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
@@ -1142,16 +1220,17 @@ class MainWindow(QtWidgets.QMainWindow):
             if ask_yes_no(self, APP_NAME, msg):
                 self.open_model_manager()
             return
-        menu = QtWidgets.QMenu(self)
-        for p in upscalers:
-            name = os.path.basename(p)
-            for mult in (2, 4):
-                act = menu.addAction(f"{mult}x — {name}")
+        if len(upscalers) == 1:
+            up_model, up_mult = upscalers[0], mult
+        else:
+            menu = QtWidgets.QMenu(self)
+            for p in upscalers:
+                act = menu.addAction(f"{mult}x — {os.path.basename(p)}")
                 act.setData((p, mult))
-        chosen = menu.exec(QtGui.QCursor.pos())
-        if not chosen:
-            return
-        up_model, up_mult = chosen.data()
+            chosen = menu.exec(QtGui.QCursor.pos())
+            if not chosen:
+                return
+            up_model, up_mult = chosen.data()
 
         src_path = self.current_image_path
         self._upscale_src = src_path
@@ -1165,8 +1244,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.progress.setFormat(f"Апскейл {up_mult}x (ESRGAN)…" if is_ru else f"Upscaling {up_mult}x (ESRGAN)…")
         self._stage = "upscale"
         self.generate_btn.setEnabled(False)
-        if hasattr(self, "upscale_cur_btn"):
-            self.upscale_cur_btn.setEnabled(False)
+        if hasattr(self, "upscale_2x_btn"):
+            self.upscale_2x_btn.setEnabled(False)
+            self.upscale_4x_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
 
         self.process = QProcess(self)
@@ -1196,8 +1276,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.setText("")
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(True)
-        if hasattr(self, "upscale_cur_btn"):
-            self.upscale_cur_btn.setEnabled(True)
+        self.btn_rot_left.setEnabled(True)
+        self.btn_rot_right.setEnabled(True)
+        if hasattr(self, "upscale_2x_btn"):
+            self.upscale_2x_btn.setEnabled(True)
+            self.upscale_4x_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
         self.center_title.setText(os.path.basename(path))
