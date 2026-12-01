@@ -16,10 +16,11 @@ jobs:
       - name: Checkout AM-Studio
         uses: actions/checkout@v4
 
-      - name: Install build dependencies (Vulkan, CMake, alien)
+      - name: Install build dependencies (Vulkan, CMake, glslc, alien)
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslang-tools spirv-tools alien fakeroot dpkg-dev
+          sudo snap install glslc
 
       - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
         run: |
@@ -86,6 +87,14 @@ jobs:
           sudo alien -r -k "am-studio_${VERSION}_amd64.deb"
           sudo chown $USER:$USER *.rpm
           ls -lh *.deb *.rpm
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: am-studio-linux-glibc239
+          path: |
+            am-studio_*_amd64.deb
+            am-studio-*.x86_64.rpm
 
       - name: Upload Linux packages to GitHub Release
         if: github.event_name == 'release'
