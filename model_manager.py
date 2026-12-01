@@ -75,6 +75,33 @@ MODEL_CATALOG = [
             ("components", "ae.safetensors", f"{HF}/ffxvs/vae-flux/resolve/main/ae.safetensors"),
         ],
     },
+    {
+        "title": "Upscaler: Sber Real-ESRGAN x4 (ai-forever · ~64 МБ)",
+        "desc": "Апскейлер 4x от Sber (ai-forever) для фото и реставрации. Работает без Python/PyTorch (нажмите «Апскейл 4x» под фото).",
+        "size": "~64 МБ",
+        "main_file": "Sber-RealESRGAN_x4.pth",
+        "files": [
+            ("components", "Sber-RealESRGAN_x4.pth", f"{HF}/ai-forever/Real-ESRGAN/resolve/main/RealESRGAN_x4.pth"),
+        ],
+    },
+    {
+        "title": "Upscaler: Real-ESRGAN x4+ (Фото / Универсальный · ~64 МБ)",
+        "desc": "Классический фотореалистичный апскейлер 4x для портретов и любых изображений. Работает нативно на Vulkan / Metal.",
+        "size": "~64 МБ",
+        "main_file": "RealESRGAN_x4plus.pth",
+        "files": [
+            ("components", "RealESRGAN_x4plus.pth", f"{HF}/lllyasviel/Annotators/resolve/main/RealESRGAN_x4plus.pth"),
+        ],
+    },
+    {
+        "title": "Upscaler: 4x-UltraSharp (Чёткие детали · ~67 МБ)",
+        "desc": "Апскейлер 4x с повышенной резкостью мелких текстур кожи, волос и реставрированных фото.",
+        "size": "~67 МБ",
+        "main_file": "4x-UltraSharp.pth",
+        "files": [
+            ("components", "4x-UltraSharp.pth", f"{HF}/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth"),
+        ],
+    },
 ]
 
 

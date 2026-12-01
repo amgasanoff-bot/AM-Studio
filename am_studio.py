@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.6.0"
 
 import json
 import urllib.request
@@ -163,8 +163,8 @@ def ask_yes_no(parent, title: str, text: str) -> bool:
     lay.addWidget(lbl)
     row = QtWidgets.QHBoxLayout()
     row.addStretch(1)
-    btn_no = QtWidgets.QPushButton("Нет")
-    btn_yes = QtWidgets.QPushButton("Да")
+    btn_no = QtWidgets.QPushButton("Нет" if get_lang() == "ru" else "No")
+    btn_yes = QtWidgets.QPushButton("Да" if get_lang() == "ru" else "Yes")
     btn_yes.setObjectName("primaryBtn")
     for b in (btn_no, btn_yes):
         b.setMinimumSize(88, 32)
@@ -545,6 +545,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # --- Промпт ---
         v.addWidget(self._label(tr("prompt"), "groupTitle"))
         self.prompt_edit = QtWidgets.QTextEdit()
+        self.prompt_edit.setAcceptRichText(False)
         self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
         self.prompt_edit.setMinimumHeight(54)
         self.prompt_edit.setMaximumHeight(96)
@@ -698,11 +699,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.edit_cur_btn = self._btn("✏️ Редактировать это фото" if get_lang() == "ru" else "✏️ Edit this photo", self.edit_current_image)
         self.edit_cur_btn.setEnabled(False)
+        self.upscale_cur_btn = self._btn("🔍 Апскейл" if get_lang() == "ru" else "🔍 Upscale", self.upscale_current_image)
+        self.upscale_cur_btn.setEnabled(False)
         self.save_btn = self._btn(tr("save_as"), self.save_as)
         self.save_btn.setEnabled(False)
         self.del_btn = self._btn(tr("delete"), self.delete_current_image)
         self.del_btn.setEnabled(False)
-        v.addWidget(self._row(self.edit_cur_btn, self.save_btn, self.del_btn))
+        v.addWidget(self._row(self.edit_cur_btn, self.upscale_cur_btn, self.save_btn, self.del_btn))
         return w
 
         return scroll
@@ -760,8 +763,18 @@ class MainWindow(QtWidgets.QMainWindow):
             self.models_hint.setText(
                 f"Модели не найдены. Положите файл .gguf или .safetensors в:\n{MODELS_DIR}")
 
+    def _list_upscalers(self) -> list:
+        res = []
+        if os.path.isdir(COMPONENTS_DIR):
+            for fn in sorted(os.listdir(COMPONENTS_DIR)):
+                low = fn.lower()
+                if low.endswith((".pth", ".safetensors", ".gguf")) and any(k in low for k in ("esrgan", "ultrasharp", "upscale")):
+                    res.append(os.path.join(COMPONENTS_DIR, fn))
+        return res
+
     def refresh_components(self) -> None:
-        files = list_files(COMPONENTS_DIR, COMPONENT_EXTS)
+        files = [f for f in list_files(COMPONENTS_DIR, COMPONENT_EXTS)
+                 if not any(k in os.path.basename(f).lower() for k in ("esrgan", "ultrasharp", "upscale"))]
         for attr in ("vae_combo", "clip_combo", "llm_combo", "llmvision_combo"):
             combo = getattr(self, attr)
             current = combo.currentData()
@@ -804,11 +817,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.center_title.setText("Режим: Создать по тексту" if get_lang() == "ru" else "Mode: Text to Image")
 
     def choose_input_image(self) -> None:
+        qs = QtCore.QSettings("AM-Studio", "AM-Studio")
+        start_dir = qs.value("last_input_dir", os.path.expanduser("~"), type=str)
+        if not start_dir or not os.path.isdir(start_dir):
+            start_dir = os.path.expanduser("~")
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Выберите исходное фото" if get_lang() == "ru" else "Select input photo", os.path.expanduser("~"),
+            self, "Выберите исходное фото" if get_lang() == "ru" else "Select input photo", start_dir,
             "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
         )
         if path:
+            qs.setValue("last_input_dir", os.path.dirname(path))
             self._set_input_image(path)
 
     def _set_input_image(self, path: str) -> None:
@@ -1029,12 +1047,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._stage = "sample"
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
-            self.progress.setFormat("Генерация: %p%")
+            self.progress.setFormat("Генерация: %p%" if get_lang() == "ru" else "Generating: %p%")
             return
         if "decoding latents" in low or "computing vae" in low:
             self._stage = "vae"
             self.progress.setRange(0, 0)
-            self.progress.setFormat("Декодирование (VAE)…")
+            self.progress.setFormat("Декодирование (VAE)…" if get_lang() == "ru" else "Decoding (VAE)…")
             return
         if getattr(self, "_stage", "load") == "sample" or "it/s" in low or "s/it" in low:
             m = re.search(r"(\d+)\s*/\s*(\d+)", line)
@@ -1045,11 +1063,11 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.progress.setRange(0, 100)
                     val = min(100, int(round(cur * 100 / tot)))
                     self.progress.setValue(val)
-                    self.progress.setFormat(f"Генерация: шаг {cur} из {tot} (%p%)")
+                    self.progress.setFormat(f"Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"Generating: step {cur} of {tot} (%p%)")
                     if cur >= tot:
                         self._stage = "vae"
                         self.progress.setRange(0, 0)
-                        self.progress.setFormat("Декодирование (VAE)…")
+                        self.progress.setFormat("Декодирование (VAE)…" if get_lang() == "ru" else "Decoding (VAE)…")
                 return
 
     def _on_error(self, err) -> None:
@@ -1059,20 +1077,37 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_finished(self, code, exit_status) -> None:
         self.progress.setRange(0, 100)
         self.progress.setValue(100 if exit_status == QProcess.ExitStatus.NormalExit else 0)
-        self.progress.setFormat("Готово (100%)" if exit_status == QProcess.ExitStatus.NormalExit else "Остановлено")
+        self.progress.setFormat(("Готово (100%)" if get_lang() == "ru" else "Done (100%)") if exit_status == QProcess.ExitStatus.NormalExit else ("Остановлено" if get_lang() == "ru" else "Stopped"))
         self._reset_buttons()
         if exit_status == QProcess.ExitStatus.NormalExit and os.path.isfile(getattr(self, "out_path", "")):
             self._append_log("✓ Готово.")
-            self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}")
+            self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}" if get_lang() == "ru" else f"Done: {os.path.basename(self.out_path)}")
+            up_src = getattr(self, "_upscale_src", None)
+            up_mult = getattr(self, "_upscale_mult", 4)
+            self._upscale_src = None
+            self._upscale_mult = 4
+            if up_src and up_mult == 2 and os.path.isfile(self.out_path):
+                img4 = QtGui.QImage(self.out_path)
+                if not img4.isNull() and img4.width() >= 4 and img4.height() >= 4:
+                    img2 = img4.scaled(img4.width() // 2, img4.height() // 2,
+                                       Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                    img2.save(self.out_path, "PNG")
             self.display_image(self.out_path)
+            if up_src and os.path.isfile(up_src) and hasattr(self, "btn_split_compare"):
+                self.image_view.set_compare(QPixmap(up_src), self.current_pixmap, True)
+                self.btn_split_compare.setVisible(True)
+                self.btn_split_compare.setChecked(True)
             self.refresh_gallery()
         else:
             self._append_log(f"· Завершено (код {code}).")
-            self.statusBar().showMessage(f"Завершено с кодом {code}.", 6000)
+            self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
 
     def _reset_buttons(self) -> None:
         self.generate_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
+        if hasattr(self, "upscale_cur_btn") and getattr(self, "current_image_path", None):
+            self.upscale_cur_btn.setEnabled(True)
 
     # -------------------------------------------------------------- image ----
     def _apply_placeholder(self) -> None:
@@ -1085,12 +1120,62 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.setPixmap(QPixmap())
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(False)
+        if hasattr(self, "upscale_cur_btn"):
+            self.upscale_cur_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
         self.del_btn.setEnabled(False)
 
     def edit_current_image(self) -> None:
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
+
+    def upscale_current_image(self) -> None:
+        if not self.current_image_path or not os.path.isfile(self.current_image_path):
+            return
+        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+            return
+        is_ru = get_lang() == "ru"
+        upscalers = self._list_upscalers()
+        if not upscalers:
+            msg = ("Модель апскейла ещё не скачана. Открыть Менеджер моделей и скачать Sber Real-ESRGAN / Real-ESRGAN x4+ (~64 МБ)?"
+                   if is_ru else "No upscaler model installed yet. Open Model Manager to download Sber Real-ESRGAN / Real-ESRGAN x4+ (~64 MB)?")
+            if ask_yes_no(self, APP_NAME, msg):
+                self.open_model_manager()
+            return
+        menu = QtWidgets.QMenu(self)
+        for p in upscalers:
+            name = os.path.basename(p)
+            for mult in (2, 4):
+                act = menu.addAction(f"{mult}x — {name}")
+                act.setData((p, mult))
+        chosen = menu.exec(QtGui.QCursor.pos())
+        if not chosen:
+            return
+        up_model, up_mult = chosen.data()
+
+        src_path = self.current_image_path
+        self._upscale_src = src_path
+        self._upscale_mult = up_mult
+        self.out_path = ts_filename(f"am_up{up_mult}x")
+        args = ["-M", "upscale", "--upscale-model", up_model, "--upscale-tile-size", "128", "-i", src_path, "-o", self.out_path]
+        self.statusBar().showMessage(" ".join([self.sd_cli] + args))
+        self.log_view.clear()
+        self._append_log("$ " + self.sd_cli + " " + " ".join(args))
+        self.progress.setRange(0, 0)
+        self.progress.setFormat(f"Апскейл {up_mult}x (ESRGAN)…" if is_ru else f"Upscaling {up_mult}x (ESRGAN)…")
+        self._stage = "upscale"
+        self.generate_btn.setEnabled(False)
+        if hasattr(self, "upscale_cur_btn"):
+            self.upscale_cur_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyRead.connect(self._read_output)
+        self.process.finished.connect(self._on_finished)
+        self.process.errorOccurred.connect(self._on_error)
+        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
+        self.process.start(self.sd_cli, args)
 
     def _load_bounded_pixmap(self, path: str, max_dim: int = 2048) -> QPixmap:
         reader = QtGui.QImageReader(path)
@@ -1111,6 +1196,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.setText("")
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(True)
+        if hasattr(self, "upscale_cur_btn"):
+            self.upscale_cur_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
         self.center_title.setText(os.path.basename(path))
@@ -1143,30 +1230,38 @@ class MainWindow(QtWidgets.QMainWindow):
         path = self.current_image_path
         if not path or not os.path.isfile(path):
             return
-        res = ask_yes_no(self, APP_NAME, f"Удалить файл {os.path.basename(path)}?")
+        is_ru = get_lang() == "ru"
+        msg = f"Удалить файл {os.path.basename(path)}?" if is_ru else f"Delete {os.path.basename(path)}?"
+        res = ask_yes_no(self, APP_NAME, msg)
         if res:
             try:
                 os.remove(path)
                 self._apply_placeholder()
                 self.refresh_gallery()
-                self.statusBar().showMessage(f"Удалено: {os.path.basename(path)}", 4000)
+                self.statusBar().showMessage((f"Удалено: {os.path.basename(path)}" if is_ru else f"Deleted: {os.path.basename(path)}"), 4000)
             except OSError as exc:
-                QtWidgets.QMessageBox.warning(self, APP_NAME, f"Не удалось удалить файл: {exc}")
+                QtWidgets.QMessageBox.warning(self, APP_NAME, (f"Не удалось удалить файл: {exc}" if is_ru else f"Failed to delete file: {exc}"))
 
     def save_as(self) -> None:
         if not self.current_image_path:
             return
+        is_ru = get_lang() == "ru"
+        qs = QtCore.QSettings("AM-Studio", "AM-Studio")
+        save_dir = qs.value("last_save_dir", OUTPUTS_DIR, type=str)
+        if not save_dir or not os.path.isdir(save_dir):
+            save_dir = OUTPUTS_DIR
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             None, tr("save_as"),
-            os.path.join(OUTPUTS_DIR, "saved"),
+            os.path.join(save_dir, "saved"),
             "PNG (*.png);;JPEG (*.jpg);;WebP (*.webp)")
         if not path:
             return
+        qs.setValue("last_save_dir", os.path.dirname(path))
         pix = QPixmap(self.current_image_path)
         if pix.save(path):
-            self.statusBar().showMessage(f"Сохранено: {os.path.basename(path)}")
+            self.statusBar().showMessage((f"Сохранено: {os.path.basename(path)}" if is_ru else f"Saved: {os.path.basename(path)}"))
         else:
-            QtWidgets.QMessageBox.warning(self, APP_NAME, "Не удалось сохранить файл.")
+            QtWidgets.QMessageBox.warning(self, APP_NAME, ("Не удалось сохранить файл." if is_ru else "Failed to save file."))
 
     # ------------------------------------------------------------- gallery ---
     def refresh_gallery(self) -> None:
@@ -1363,7 +1458,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.gallery.setCurrentItem(item)
         menu = QtWidgets.QMenu(self)
-        act_del = menu.addAction("Удалить изображение")
+        is_ru = get_lang() == "ru"
+        act_del = menu.addAction("Удалить изображение" if is_ru else "Delete image")
         if menu.exec(self.gallery.mapToGlobal(pos)) == act_del:
             self._delete_selected_gallery_item()
 
@@ -1374,16 +1470,18 @@ class MainWindow(QtWidgets.QMainWindow):
         path = item.data(Qt.ItemDataRole.UserRole)
         if not path or not os.path.isfile(path):
             return
-        res = ask_yes_no(self, APP_NAME, f"Удалить файл {os.path.basename(path)}?")
+        is_ru = get_lang() == "ru"
+        msg = f"Удалить файл {os.path.basename(path)}?" if is_ru else f"Delete {os.path.basename(path)}?"
+        res = ask_yes_no(self, APP_NAME, msg)
         if res:
             try:
                 os.remove(path)
                 if self.current_image_path == path:
                     self._apply_placeholder()
                 self.refresh_gallery()
-                self.statusBar().showMessage(f"Удалено: {os.path.basename(path)}", 4000)
+                self.statusBar().showMessage((f"Удалено: {os.path.basename(path)}" if is_ru else f"Deleted: {os.path.basename(path)}"), 4000)
             except OSError as exc:
-                QtWidgets.QMessageBox.warning(self, APP_NAME, f"Не удалось удалить файл: {exc}")
+                QtWidgets.QMessageBox.warning(self, APP_NAME, (f"Не удалось удалить файл: {exc}" if is_ru else f"Failed to delete file: {exc}"))
 
 
 # ----------------------------------------------------------------------------

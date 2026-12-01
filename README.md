@@ -1,4 +1,4 @@
-# AM-Studio (v0.5.1)
+# AM-Studio (v0.6.0)
 
 **English** | **[Русский](README.ru.md)**
 
@@ -21,16 +21,16 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 
 Download the latest release for your OS from the **[Releases](https://github.com/amgasanoff-bot/AM-Studio/releases/latest)** page:
 
-- **Windows (10–11):** Run `AM-Studio-v0.5.1-Setup.exe` (installer) or extract `AM-Studio-v0.5.1-win64-vulkan.zip` (portable).
+- **Windows (10–11):** Run `AM-Studio-v0.6.0-Setup.exe` (installer) or extract `AM-Studio-v0.6.0-win64-vulkan.zip` (portable).
 - **Linux (Ubuntu / Debian / Mint):**
   ```bash
-  sudo apt install ./am-studio_0.5.1_amd64.deb
+  sudo apt install ./am-studio_0.6.0_amd64.deb
   ```
 - **Linux (Fedora / Alt Linux / openSUSE / RED OS):**
   ```bash
-  sudo dnf install ./am-studio-0.5.1-1.x86_64.rpm
+  sudo dnf install ./am-studio-0.6.0-1.x86_64.rpm
   ```
-- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.5.1-macos-arm64-metal.zip` and launch `AM-Studio.app`.
+- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.6.0-macos-arm64-metal.zip` and launch `AM-Studio.app`.
 
 ### License
 
