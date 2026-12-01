@@ -26,11 +26,14 @@ jobs:
           pip install PyQt6 pyinstaller
 
       - name: Download latest stable-diffusion.cpp macOS ARM64 binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 -c '
-          import json, urllib.request, zipfile
+          import json, os, urllib.request, zipfile
           api = "https://api.github." + "com/repos/leejet/stable-diffusion.cpp/releases/latest"
-          rel = json.loads(urllib.request.urlopen(api).read())
+          req = urllib.request.Request(api, headers={"Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""), "User-Agent": "AM-Studio-CI"})
+          rel = json.loads(urllib.request.urlopen(req).read())
           asset = next(a for a in rel["assets"] if "Darwin" in a["name"] and "arm64" in a["name"] and a["name"].endswith(".zip"))
           print("Downloading", asset["name"])
           urllib.request.urlretrieve(asset["browser_download_url"], "sd-macos.zip")
