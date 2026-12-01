@@ -12,7 +12,8 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 
 - **Text-to-Image & Image-to-Image Editing / Restoration:** Ready-to-use presets for restoring and colorizing vintage family photos, removing scratches/creases, upscaling, and creative generation.
 - **Interactive Before / After Split Slider (`◫`):** Drag the split handle directly over the preview canvas to compare original and restored/edited photos in real time.
-- **Built-in Model Manager:** One-click download of GGUF models, VAE, text encoders (`CLIP`, `T5`, `Qwen3`), and VRAM recommendations.
+- **Native 2x / 4x AI Upscaler (`🔍 Upscale`):** Tiled ESRGAN upscaling (`Sber Real-ESRGAN x4`, `Real-ESRGAN x4+`, `4x-UltraSharp`) running natively on Vulkan / Metal with instant **Before / After** split comparison.
+- **Built-in Model Manager:** One-click download of GGUF models, ESRGAN upscalers, VAE, text encoders (`CLIP`, `T5`, `Qwen3`), and VRAM recommendations.
 - **Seed Control (`🎲` / `📌`) & One-Click Re-Edit:** Lock your favorite seed or send any generated output from the gallery straight back into Edit mode.
 - **Dark & Light Themes (`🌙` / `☀️`) + Custom Storage Path:** Switch themes on the fly, store heavy models on any drive, and check for GitHub updates directly from Settings (`⚙`).
 - **Large Photo Stability:** Built-in `--vae-tiling` and automatic downscaling of oversized edit inputs (`>1536 px`) prevent VRAM timeouts (`ErrorDeviceLost`).
