@@ -19,11 +19,11 @@ jobs:
       - name: Install build dependencies (Vulkan, CMake, alien)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslc spirv-tools alien fakeroot dpkg-dev
+          sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslang-tools spirv-tools alien fakeroot dpkg-dev
 
       - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
         run: |
-          git clone --recursive --depth 1 https://github.com sd-cpp
+          git clone --recursive --depth 1 https://github.com/leejet/stable-diffusion.cpp.git sd-cpp
           cmake -S sd-cpp -B sd-cpp/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DSD_VULKAN=ON \
