@@ -38,8 +38,7 @@ jobs:
 
       - name: Package .deb and .rpm
         run: |
-          TAG="${GITHUB_REF_NAME:-v0.6.1}"
-          VERSION="${TAG#v}"
+          VERSION=$(grep -oP 'APP_VERSION\s*=\s*"\K[^"]+' am_studio.py || echo "0.6.1")
           PKG_DIR="$PWD/pkg/am-studio_${VERSION}_amd64"
 
           rm -rf "$PKG_DIR"
