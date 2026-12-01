@@ -16,14 +16,14 @@ jobs:
       - name: Checkout AM-Studio
         uses: actions/checkout@v4
 
-      - name: Setup Vulkan SDK (with glslc)
-        uses: humblecx/setup-vulkan@v1.2
-
       - name: Install build dependencies (Vulkan, CMake, glslc, alien)
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslang-tools spirv-tools alien fakeroot dpkg-dev
-          
+          git clone --depth 1 https://github.com/google/shaderc.git /tmp/shaderc
+          cd /tmp/shaderc && ./utils/git-sync-deps
+          cmake -S /tmp/shaderc -B /tmp/shaderc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON
+          sudo cmake --build /tmp/shaderc/build --target glslc --target install -j$(nproc)
 
       - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
         run: |
