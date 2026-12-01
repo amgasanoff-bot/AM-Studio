@@ -1,0 +1,96 @@
+name: Build Linux (.deb & .rpm on Ubuntu 24.04 GLIBC 2.39)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout AM-Studio
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (Vulkan, CMake, alien)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslc spirv-tools alien fakeroot dpkg-dev
+
+      - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
+        run: |
+          git clone --recursive --depth 1 https://github.com sd-cpp
+          cmake -S sd-cpp -B sd-cpp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSD_VULKAN=ON \
+            -DSD_BUILD_EXAMPLES=ON
+          cmake --build sd-cpp/build --target sd-cli -j$(nproc)
+          strip sd-cpp/build/bin/sd-cli
+          ldd --version | head -n 1
+
+      - name: Package .deb and .rpm
+        run: |
+          TAG="${GITHUB_REF_NAME:-v0.6.1}"
+          VERSION="${TAG#v}"
+          PKG_DIR="$PWD/pkg/am-studio_${VERSION}_amd64"
+
+          rm -rf "$PKG_DIR"
+          mkdir -p "$PKG_DIR/DEBIAN"
+          mkdir -p "$PKG_DIR/usr/bin"
+          mkdir -p "$PKG_DIR/usr/lib/am-studio"
+          mkdir -p "$PKG_DIR/usr/share/applications"
+          mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
+
+          cp am_studio.py model_manager.py i18n.py presets.py "$PKG_DIR/usr/lib/am-studio/"
+          cp sd-cpp/build/bin/sd-cli "$PKG_DIR/usr/lib/am-studio/sd-cli"
+          chmod +x "$PKG_DIR/usr/lib/am-studio/sd-cli"
+
+          cat << CTRL > "$PKG_DIR/DEBIAN/control"
+          Package: am-studio
+          Version: ${VERSION}
+          Section: graphics
+          Priority: optional
+          Architecture: amd64
+          Depends: python3, python3-pyqt6, libvulkan1, mesa-vulkan-drivers
+          Homepage: https://github.com/amgasanoff-bot/AM-Studio
+          Maintainer: Albert Gasanov <amgasanov@yandex.ru>
+          Description: AM-Studio - Native Linux GUI for stable-diffusion.cpp (Vulkan)
+           Fast local AI image generation, photo restoration & 4x upscaling studio powered by Vulkan.
+          CTRL
+
+          cat << 'BIN' > "$PKG_DIR/usr/bin/am-studio"
+          #!/bin/bash
+          exec python3 /usr/lib/am-studio/am_studio.py "$@"
+          BIN
+          chmod +x "$PKG_DIR/usr/bin/am-studio"
+
+          cat << 'DESK' > "$PKG_DIR/usr/share/applications/am-studio.desktop"
+          [Desktop Entry]
+          Name=AM-Studio
+          Comment=Local AI image generation and photo restoration (Vulkan)
+          Exec=am-studio
+          Icon=am-studio
+          Terminal=false
+          Type=Application
+          Categories=Graphics;2DGraphics;RasterGraphics;
+          Keywords=AI;Stable Diffusion;Vulkan;Image;
+          DESK
+
+          cp am-studio.svg "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/am-studio.svg"
+
+          dpkg-deb --build "$PKG_DIR" "am-studio_${VERSION}_amd64.deb"
+          sudo alien -r -k "am-studio_${VERSION}_amd64.deb"
+          sudo chown $USER:$USER *.rpm
+          ls -lh *.deb *.rpm
+
+      - name: Upload Linux packages to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            am-studio_*_amd64.deb
+            am-studio-*.x86_64.rpm
