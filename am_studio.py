@@ -1506,7 +1506,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #centerTitle { font-size: 14px; font-weight: 600; color: #1f2937; }
         #hint, .hint { color: #6b7280; font-size: 12px; }
         #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
-        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 6px; padding: 4px 8px; }
+        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 8px; }
         QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
         QComboBox::drop-down { border: none; width: 22px; }
         QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
@@ -1514,7 +1514,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
         QSlider::add-page:horizontal { background: #d1d5db; border-radius: 2px; }
         QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: #ed1c24; }
-        QPushButton { background: #ffffff; color: #1f2937; border: 1px solid #cfd4df; border-radius: 7px; padding: 6px 12px; }
+        QPushButton { background: #ffffff; color: #1f2937; border: 1px solid #cfd4df; border-radius: 4px; padding: 5px 10px; }
         QPushButton:hover { background: #f9fafb; border-color: #9ca3af; }
         QPushButton:disabled { color: #9ca3af; background: #eceef3; border-color: #dcdfe6; }
         QPushButton:checked { background: #ed1c24; color: #ffffff; border-color: #ed1c24; }
@@ -1560,7 +1560,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     #hint, .hint { color: #8b9096; font-size: 12px; }
     #sliderValue { color: #ffffff; font-weight: 600; min-width: 26px; }
 
-    QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 6px;
+    QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 4px;
                 padding: 4px 8px; }
     QComboBox:hover { border-color: #454952; }
     QComboBox::drop-down { border: none; width: 22px; }
@@ -1579,7 +1579,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QSlider::handle:horizontal:hover { background: #ffd9db; }
 
     QPushButton { background: #23252c; color: #e8e8ea; border: 1px solid #34363d;
-                  border-radius: 7px; padding: 6px 12px; }
+                  border-radius: 4px; padding: 5px 10px; }
     QPushButton:hover { background: #2b2e36; border-color: #454952; }
     QPushButton:pressed { background: #23252c; }
     QPushButton:disabled { color: #5c6066; background: #1c1e23; border-color: #26282e; }
