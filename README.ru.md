@@ -1,4 +1,4 @@
-# AM-Studio (v0.6.0)
+# AM-Studio (v0.6.1)
 
 **[English](README.md)** | **Русский**
 
@@ -21,16 +21,16 @@
 
 Скачайте свежую сборку для вашей системы со страницы **[Релизов](https://github.com/amgasanoff-bot/AM-Studio/releases/latest)**:
 
-- **Windows (10–11):** запустите установщик `AM-Studio-v0.6.0-Setup.exe` или распакуйте портативный архив `AM-Studio-v0.6.0-win64-vulkan.zip`.
+- **Windows (10–11):** запустите установщик `AM-Studio-v0.6.1-Setup.exe` или распакуйте портативный архив `AM-Studio-v0.6.1-win64-vulkan.zip`.
 - **Linux (Ubuntu / Debian / Mint):**
   ```bash
-  sudo apt install ./am-studio_0.6.0_amd64.deb
+  sudo apt install ./am-studio_0.6.1_amd64.deb
   ```
 - **Linux (Fedora / Alt Linux / openSUSE / РЕД ОС):**
   ```bash
-  sudo dnf install ./am-studio-0.6.0-1.x86_64.rpm
+  sudo dnf install ./am-studio-0.6.1-1.x86_64.rpm
   ```
-- **macOS (Apple Silicon M1–M5, Metal):** распакуйте `AM-Studio-v0.6.0-macos-arm64-metal.zip` и запустите `AM-Studio.app`.
+- **macOS (Apple Silicon M1–M5, Metal):** распакуйте `AM-Studio-v0.6.1-macos-arm64-metal.zip` и запустите `AM-Studio.app`.
 
 ### Лицензия
 
