@@ -307,17 +307,16 @@ class ArrowComboBox(QtWidgets.QComboBox):
         self.setMaxVisibleItems(16)
         v = self.view()
         if v is not None:
-            v.setTextElideMode(Qt.TextElideMode.ElideNone)
-            v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            v.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+            v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def showPopup(self) -> None:
         v = self.view()
         if v is not None:
-            w = max(self.width(), v.sizeHintForColumn(0) + 36)
+            hint_w = v.sizeHintForColumn(0) + 32
+            w = min(max(self.width(), hint_w), 460)
             v.setMinimumWidth(w)
-            win = v.window()
-            if win is not None:
-                win.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+            v.setMaximumWidth(460)
         super().showPopup()
 
     def paintEvent(self, event) -> None:
@@ -330,6 +329,7 @@ class ArrowComboBox(QtWidgets.QComboBox):
         painter.setPen(QtGui.QColor(fg_c))
         painter.drawText(QtCore.QRect(self.width() - 26, 0, 22, self.height()), Qt.AlignmentFlag.AlignCenter, "▾")
         painter.end()
+
 
 class MainWindow(QtWidgets.QMainWindow):
     def _auto_select_components(self):
@@ -1907,9 +1907,9 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #centerTitle { font-size: 14px; font-weight: 600; color: #1f2937; }
         #hint, .hint { color: #6b7280; font-size: 12px; }
         #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
-        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 26px 4px 8px; }
+        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 28px 4px 8px; }
         QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
-        QComboBox::drop-down { border: none; width: 22px; }
+        QComboBox::drop-down { border: none; width: 28px; }
         QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
         QSlider::groove:horizontal { height: 4px; background: #d1d5db; border-radius: 2px; }
         QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
@@ -1962,9 +1962,9 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     #sliderValue { color: #ffffff; font-weight: 600; min-width: 26px; }
 
     QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 4px;
-                padding: 4px 26px 4px 8px; }
+                padding: 4px 28px 4px 8px; }
     QComboBox:hover { border-color: #454952; }
-    QComboBox::drop-down { border: none; width: 22px; }
+    QComboBox::drop-down { border: none; width: 28px; }
     QComboBox::down-arrow { image: none; border-left: 4px solid transparent;
                             border-right: 4px solid transparent; border-top: 5px solid #9aa0a6;
                             margin-right: 8px; }
