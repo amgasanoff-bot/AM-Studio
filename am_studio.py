@@ -304,20 +304,20 @@ class CompareImageView(QtWidgets.QLabel):
 class ArrowComboBox(QtWidgets.QComboBox):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setMaxVisibleItems(16)
-        v = self.view()
-        if v is not None:
-            v.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-            v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def showPopup(self) -> None:
-        v = self.view()
-        if v is not None:
-            hint_w = v.sizeHintForColumn(0) + 32
-            w = min(max(self.width(), hint_w), 460)
-            v.setMinimumWidth(w)
-            v.setMaximumWidth(460)
-        super().showPopup()
+        if self.count() == 0:
+            return
+        menu = QtWidgets.QMenu(self)
+        menu.setMinimumWidth(max(self.width(), 240))
+        cur = self.currentIndex()
+        for i in range(self.count()):
+            txt = self.itemText(i)
+            act = menu.addAction(txt)
+            act.setCheckable(True)
+            act.setChecked(i == cur)
+            act.triggered.connect(lambda _checked=False, idx=i: self.setCurrentIndex(idx))
+        menu.exec(self.mapToGlobal(QtCore.QPoint(0, self.height())))
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
