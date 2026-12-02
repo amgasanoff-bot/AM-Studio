@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 
 import json
 import urllib.request
@@ -68,7 +68,7 @@ def _write_config(updates: dict) -> None:
 
 def _load_theme() -> str:
     t = str(_read_config().get("theme", "dark")).strip().lower()
-    return t if t in ("dark", "light") else "dark"
+    return t if t in ("dark", "gray", "light") else "dark"
 
 CURRENT_THEME = _load_theme()
 
@@ -306,8 +306,8 @@ class ArrowComboBox(QtWidgets.QComboBox):
         super().paintEvent(event)
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        bg_c = "#e8eaef" if CURRENT_THEME == "light" else "#22252a"
-        fg_c = "#374151" if CURRENT_THEME == "light" else "#c0c4cc"
+        bg_c = "#e8eaef" if CURRENT_THEME == "light" else ("#323232" if CURRENT_THEME == "gray" else "#22252a")
+        fg_c = "#374151" if CURRENT_THEME == "light" else ("#cccccc" if CURRENT_THEME == "gray" else "#c0c4cc")
         painter.fillRect(self.width() - 26, 2, 24, self.height() - 4, QtGui.QColor(bg_c))
         painter.setPen(QtGui.QColor(fg_c))
         painter.drawText(QtCore.QRect(self.width() - 26, 0, 22, self.height()), Qt.AlignmentFlag.AlignCenter, "▾")
@@ -1425,21 +1425,32 @@ class MainWindow(QtWidgets.QMainWindow):
         is_ru = get_lang() == "ru"
         gh_api = "https://api.github." + "com/repos/amgasanoff-bot/AM-Studio/releases/latest"
         gh_rel = "https://github." + "com/amgasanoff-bot/AM-Studio/releases"
-        self.statusBar().showMessage("Проверка обновлений…" if is_ru else "Checking for updates…", 3000)
-        def _worker():
-            try:
-                req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
-                info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
-                QtCore.QTimer.singleShot(0, lambda: _on_done(info, None))
-            except Exception as exc:
-                QtCore.QTimer.singleShot(0, lambda: _on_done(None, str(exc)))
+        btn = self.sender()
+        orig_txt = btn.text() if isinstance(btn, QtWidgets.QPushButton) else ""
+        if isinstance(btn, QtWidgets.QPushButton):
+            btn.setEnabled(False)
+            btn.setText("⏳ Проверка…" if is_ru else "⏳ Checking…")
+        self.statusBar().showMessage("Проверка обновлений…" if is_ru else "Checking for updates…", 4000)
+
+        class _UpdBridge(QtCore.QObject):
+            finished = QtCore.pyqtSignal(object, object)
+
+        bridge = _UpdBridge(self)
+        self._upd_bridge = bridge
+
         def _on_done(info, err):
+            if isinstance(btn, QtWidgets.QPushButton):
+                try:
+                    btn.setEnabled(True)
+                    btn.setText(orig_txt)
+                except RuntimeError:
+                    pass
             target = parent_dlg if (parent_dlg and parent_dlg.isVisible()) else self
             if err is not None:
-                QtWidgets.QMessageBox.warning(target, "Обновление" if is_ru else "Update", err)
+                QtWidgets.QMessageBox.warning(target, "Обновление" if is_ru else "Update", f"Не удалось проверить обновления:\n{err}" if is_ru else f"Failed to check updates:\n{err}")
                 return
             tag = str(info.get("tag_name", "")).strip()
-            def _vtuple(s): return tuple(int(x) for x in re.findall(r"\d+", s))
+            def _vtuple(v): return tuple(int(x) for x in re.findall(r"\d+", v))
             if tag and _vtuple(tag) > _vtuple(APP_VERSION):
                 box = QtWidgets.QMessageBox(target)
                 box.setWindowTitle("Обновление" if is_ru else "Update")
@@ -1451,6 +1462,17 @@ class MainWindow(QtWidgets.QMainWindow):
                     QDesktopServices.openUrl(QUrl(info.get("html_url") or gh_rel))
             else:
                 QtWidgets.QMessageBox.information(target, "Обновление" if is_ru else "Update", f"Установлена актуальная версия ({APP_VERSION})." if is_ru else f"Latest version installed ({APP_VERSION}).")
+
+        bridge.finished.connect(_on_done)
+
+        def _worker():
+            try:
+                req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
+                info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
+                bridge.finished.emit(info, None)
+            except Exception as exc:
+                bridge.finished.emit(None, str(exc))
+
         threading.Thread(target=_worker, daemon=True).start()
 
     def show_settings(self) -> None:
@@ -1463,20 +1485,21 @@ class MainWindow(QtWidgets.QMainWindow):
         th_lay = QtWidgets.QHBoxLayout(th_box)
         b_dark = self._btn("🌙 Тёмная" if is_ru else "🌙 Dark")
         b_light = self._btn("☀️ Светлая" if is_ru else "☀️ Light")
-        for b, mode in ((b_dark, "dark"), (b_light, "light")):
+        b_gray = self._btn("◐ Серая" if is_ru else "◐ Gray")
+        for b, mode in ((b_dark, "dark"), (b_gray, "gray"), (b_light, "light")) if "b_gray" in locals() else ():
             b.setCheckable(True)
             b.setChecked(CURRENT_THEME == mode)
         def _switch_th(mode: str):
             _save_theme(mode)
             b_dark.setChecked(mode == "dark")
-            b_light.setChecked(mode == "light")
+            b_gray.setChecked(mode == "gray"); b_light.setChecked(mode == "light")
             app = QtWidgets.QApplication.instance()
             if app is not None:
                 apply_style(app, mode)
         b_dark.clicked.connect(lambda: _switch_th("dark"))
-        b_light.clicked.connect(lambda: _switch_th("light"))
+        b_gray.clicked.connect(lambda: _switch_th("gray")); b_light.clicked.connect(lambda: _switch_th("light"))
         th_lay.addWidget(b_dark)
-        th_lay.addWidget(b_light)
+        th_lay.addWidget(b_gray); th_lay.addWidget(b_light)
         lay.addWidget(th_box)
 
         gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
@@ -1571,6 +1594,33 @@ class MainWindow(QtWidgets.QMainWindow):
 # Тёмная тема (QSS) в духе AMD Amuse
 # ----------------------------------------------------------------------------
 def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
+    t_now = theme or CURRENT_THEME
+    pal = QtGui.QPalette()
+    if t_now == "light":
+        pal.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor("#f3f4f7"))
+        pal.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor("#181a1f"))
+        pal.setColor(QtGui.QPalette.ColorRole.Base, QtGui.QColor("#ffffff"))
+        pal.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor("#181a1f"))
+        pal.setColor(QtGui.QPalette.ColorRole.Button, QtGui.QColor("#ffffff"))
+        pal.setColor(QtGui.QPalette.ColorRole.ButtonText, QtGui.QColor("#181a1f"))
+        pal.setColor(QtGui.QPalette.ColorRole.Highlight, QtGui.QColor("#dbe4f0"))
+        pal.setColor(QtGui.QPalette.ColorRole.HighlightedText, QtGui.QColor("#181a1f"))
+    else:
+        bg_w = "#262626" if t_now == "gray" else "#141518"
+        bg_b = "#2c2c2c" if t_now == "gray" else "#181a1e"
+        pal.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor(bg_w))
+        pal.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor("#e8e8ea"))
+        pal.setColor(QtGui.QPalette.ColorRole.Base, QtGui.QColor(bg_b))
+        pal.setColor(QtGui.QPalette.ColorRole.AlternateBase, QtGui.QColor("#23252c"))
+        pal.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor("#e8e8ea"))
+        pal.setColor(QtGui.QPalette.ColorRole.Button, QtGui.QColor("#2b2e36"))
+        pal.setColor(QtGui.QPalette.ColorRole.ButtonText, QtGui.QColor("#e8e8ea"))
+        pal.setColor(QtGui.QPalette.ColorRole.Highlight, QtGui.QColor("#2b579a"))
+        pal.setColor(QtGui.QPalette.ColorRole.HighlightedText, QtGui.QColor("#ffffff"))
+    app.setPalette(pal)
+    if (theme or CURRENT_THEME) == "gray":
+        app.setStyleSheet(open(__file__,encoding="utf-8").read().split("    qss = \"\"\"")[1].split("\"\"\"")[0].replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242"))
+        return
     if (theme or CURRENT_THEME) == "light":
         light_qss = """
         * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
@@ -1688,6 +1738,9 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
                          border: none; font-weight: 600; color: #d8dadd; }
     #collapsibleHeader:hover { background: #262932; }
 
+    
+    QFileDialog QToolBar, QFileDialog QToolButton { background-color: #d8dade; color: #181a1f; border-radius: 4px; }
+    QFileDialog QListView::item:selected, QFileDialog QTreeView::item:selected { background-color: #2b579a; color: #ffffff; }
     #imageView { background: #0e0f11; border: 1px solid #23252b; border-radius: 10px;
                  color: #6b7078; }
 
