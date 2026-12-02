@@ -1,4 +1,4 @@
-# AM-Studio (v0.6.1)
+# AM-Studio (v0.7.1)
 
 **English** | **[Русский](README.ru.md)**
 
@@ -11,27 +11,28 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 ### Key Features
 
 - **Text-to-Image & Image-to-Image Editing / Restoration:** Ready-to-use presets for restoring and colorizing vintage family photos, removing scratches/creases, upscaling, and creative generation.
+- **Custom User Presets (`presets.json`):** Save your own prompt and parameter combinations with **+ Save preset** and manage them anytime from the Presets dropdown.
+- **Generation History & One-Click Restore (`history.json`):** Automatically saves model, prompt, resolution, Steps, CFG, Strength, and Seed for every output — click any item in the gallery to inspect and restore all settings with **↺ Restore settings**.
 - **Interactive Before / After Split Slider (`◫`):** Drag the split handle directly over the preview canvas to compare original and restored/edited photos in real time.
-- **Native 2x / 4x AI Upscaler (`🔍 Upscale`):** Tiled ESRGAN upscaling (`Sber Real-ESRGAN x4`, `Real-ESRGAN x4+`, `4x-UltraSharp`) running natively on Vulkan / Metal with instant **Before / After** split comparison.
+- **Native 2x / 4x AI Upscaler (`2x` / `4x`):** Tiled ESRGAN upscaling (`Sber Real-ESRGAN x4`, `Real-ESRGAN x4+`, `4x-UltraSharp`) running natively on Vulkan / Metal with instant **Before / After** split comparison.
 - **Built-in Model Manager:** One-click download of GGUF models, ESRGAN upscalers, VAE, text encoders (`CLIP`, `T5`, `Qwen3`), and VRAM recommendations.
-- **Seed Control (`🎲` / `📌`) & One-Click Re-Edit:** Lock your favorite seed or send any generated output from the gallery straight back into Edit mode.
-- **Dark & Light Themes (`🌙` / `☀️`) + Custom Storage Path:** Switch themes on the fly, store heavy models on any drive, and check for GitHub updates directly from Settings (`⚙`).
+- **3 Interface Themes (Dark, Neutral Graphite Gray & Light) + Custom Storage Path:** Switch themes on the fly, store heavy models on any drive, and check for GitHub updates directly from Settings (`⚙`).
 - **Large Photo Stability:** Built-in `--vae-tiling` and automatic downscaling of oversized edit inputs (`>1536 px`) prevent VRAM timeouts (`ErrorDeviceLost`).
 
 ### Installation
 
-Download the latest release for your OS from the **[Releases](https://github.com/amgasanoff-bot/AM-Studio/releases/latest)** page:
+Download the latest release for your OS from the **[Releases](https://github.com)** page:
 
-- **Windows (10–11):** Run `AM-Studio-v0.6.1-Setup.exe` (installer) or extract `AM-Studio-v0.6.1-win64-vulkan.zip` (portable).
+- **Windows (10–11):** Run `AM-Studio-v0.7.1-Setup.exe` (installer) or extract `AM-Studio-v0.7.1-win64-vulkan.zip` (portable).
 - **Linux (Ubuntu / Debian / Mint):**
   ```bash
-  sudo apt install ./am-studio_0.6.1_amd64.deb
+  sudo apt install ./am-studio_0.7.1_amd64.deb
   ```
 - **Linux (Fedora / Alt Linux / openSUSE / RED OS):**
   ```bash
-  sudo dnf install ./am-studio-0.6.1-1.x86_64.rpm
+  sudo dnf install ./am-studio-0.7.1-1.x86_64.rpm
   ```
-- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.6.1-macos-arm64-metal.zip` and launch `AM-Studio.app`.
+- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.7.1-macos-arm64-metal.zip` and launch `AM-Studio.app`.
 
 ### License
 
