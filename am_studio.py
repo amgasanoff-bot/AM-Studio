@@ -304,6 +304,8 @@ class CompareImageView(QtWidgets.QLabel):
 class ArrowComboBox(QtWidgets.QComboBox):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(120)
 
     def showPopup(self) -> None:
         if self.count() == 0:
