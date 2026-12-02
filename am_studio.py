@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.7.0"
 
 import json
 import urllib.request
@@ -515,11 +515,6 @@ class MainWindow(QtWidgets.QMainWindow):
         photo_row.addWidget(self.btn_choose_photo)
         photo_row.addWidget(self.btn_clear_photo)
         ev.addLayout(photo_row)
-        ev.addWidget(self._label("ПРЕСЕТЫ" if get_lang() == "ru" else "PRESETS", "groupTitle"))
-        self.preset_combo = ArrowComboBox()
-        self.preset_combo.addItems(get_preset_titles())
-        self.preset_combo.currentIndexChanged.connect(self._apply_preset)
-        ev.addWidget(self.preset_combo)
         self.strength_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
         self.strength_slider.setRange(1, 10)
         self.strength_slider.setValue(5)
@@ -542,8 +537,33 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
 
+        # --- Пресеты (системные + пользовательские из presets.json) ---
+        v.addWidget(self._label("ПРЕСЕТЫ" if get_lang() == "ru" else "PRESETS", "groupTitle"))
+        pr_row = QtWidgets.QHBoxLayout()
+        pr_row.setContentsMargins(0, 0, 0, 0)
+        pr_row.setSpacing(6)
+        self.preset_combo = ArrowComboBox()
+        self.preset_combo.currentIndexChanged.connect(self._apply_preset)
+        self.btn_del_preset = self._btn("✕", self._delete_user_preset)
+        self.btn_del_preset.setFixedSize(30, 30)
+        self.btn_del_preset.setStyleSheet("padding:0px; font-size:13px;")
+        self.btn_del_preset.setToolTip("Удалить пользовательский пресет" if get_lang() == "ru" else "Delete custom preset")
+        self.btn_del_preset.setVisible(False)
+        pr_row.addWidget(self.preset_combo, 1)
+        pr_row.addWidget(self.btn_del_preset)
+        v.addLayout(pr_row)
+        self._reload_presets_combo()
+
         # --- Промпт ---
-        v.addWidget(self._label(tr("prompt"), "groupTitle"))
+        p_hdr = QtWidgets.QHBoxLayout()
+        p_hdr.setContentsMargins(0, 0, 0, 0)
+        p_hdr.addWidget(self._label(tr("prompt"), "groupTitle"))
+        p_hdr.addStretch(1)
+        self.btn_save_preset = self._btn("+ В пресеты" if get_lang() == "ru" else "+ Save preset", self._save_user_preset)
+        self.btn_save_preset.setMinimumHeight(24)
+        self.btn_save_preset.setStyleSheet("padding: 2px 8px; font-size: 12px;")
+        p_hdr.addWidget(self.btn_save_preset)
+        v.addLayout(p_hdr)
         self.prompt_edit = QtWidgets.QTextEdit()
         self.prompt_edit.setAcceptRichText(False)
         self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
@@ -760,7 +780,23 @@ class MainWindow(QtWidgets.QMainWindow):
         del_act.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
         del_act.triggered.connect(self._delete_selected_gallery_item)
         self.gallery.addAction(del_act)
+        self.gallery.itemDoubleClicked.connect(lambda it: self._restore_history_for_path(it.data(Qt.ItemDataRole.UserRole)))
         v.addWidget(self.gallery, stretch=1)
+
+        self.hist_box = QtWidgets.QFrame()
+        self.hist_box.setObjectName("collapsible")
+        hv = QtWidgets.QVBoxLayout(self.hist_box)
+        hv.setContentsMargins(8, 8, 8, 8)
+        hv.setSpacing(6)
+        self.hist_lbl = QtWidgets.QLabel("Выберите кадр в ленте" if get_lang() == "ru" else "Select an image in gallery")
+        self.hist_lbl.setObjectName("hint")
+        self.hist_lbl.setWordWrap(True)
+        self.hist_lbl.setMaximumHeight(110)
+        hv.addWidget(self.hist_lbl)
+        self.btn_restore_hist = self._btn("↺ Повторить настройки" if get_lang() == "ru" else "↺ Restore settings", self._restore_selected_history)
+        self.btn_restore_hist.setEnabled(False)
+        hv.addWidget(self.btn_restore_hist)
+        v.addWidget(self.hist_box)
 
         wrap = QtWidgets.QWidget()
         wrap.setMaximumWidth(150)
@@ -991,6 +1027,18 @@ class MainWindow(QtWidgets.QMainWindow):
         strength = self.strength_slider.value() / 10.0
 
         self.out_path = ts_filename("am")
+        self._pending_hist = {
+            "mode": "edit" if edit_mode else "txt2img",
+            "model": os.path.basename(model),
+            "prompt": prompt,
+            "neg_prompt": self.neg_prompt_edit.text().strip(),
+            "width": W,
+            "height": H,
+            "steps": steps,
+            "cfg": cfg,
+            "strength": strength,
+            "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
+        }
         args = self._build_args(model, prompt, W, H, steps, cfg, edit_mode, strength)
         self.statusBar().showMessage(" ".join([self.sd_cli] + args))
 
@@ -1167,12 +1215,19 @@ class MainWindow(QtWidgets.QMainWindow):
                                        Qt.AspectRatioMode.IgnoreAspectRatio,
                                        Qt.TransformationMode.SmoothTransformation)
                     img2.save(self.out_path, "PNG")
+            if not up_src and getattr(self, "_pending_hist", None):
+                rec = dict(self._pending_hist)
+                if getattr(self, "last_seed", None) is not None:
+                    rec["seed"] = self.last_seed
+                self._save_history_record(self.out_path, rec)
+                self._pending_hist = None
             self.display_image(self.out_path)
             if up_src and os.path.isfile(up_src) and hasattr(self, "btn_split_compare"):
                 self.image_view.set_compare(QPixmap(up_src), self.current_pixmap, True)
                 self.btn_split_compare.setVisible(True)
                 self.btn_split_compare.setChecked(True)
             self.refresh_gallery()
+            self._update_history_panel(self.out_path)
         else:
             self._append_log(f"· Завершено (код {code}).")
             self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
@@ -1384,17 +1439,116 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.model_combo.setCurrentIndex(i)
         self._auto_select_components()
 
-    def _apply_preset(self, idx: int) -> None:
-        if idx <= 0 or idx >= len(PRESETS):
+    def _user_presets_file(self) -> str:
+        return os.path.join(AM_DIR, "presets.json")
+
+    def _load_user_presets(self) -> list[dict]:
+        fp = self._user_presets_file()
+        try:
+            if os.path.isfile(fp):
+                data = json.loads(open(fp, "r", encoding="utf-8").read())
+                if isinstance(data, list):
+                    return [x for x in data if isinstance(x, dict) and x.get("title")]
+        except Exception:
+            pass
+        return []
+
+    def _write_user_presets(self, items: list[dict]) -> None:
+        os.makedirs(AM_DIR, exist_ok=True)
+        tmp = self._user_presets_file() + ".tmp"
+        open(tmp, "w", encoding="utf-8").write(json.dumps(items, ensure_ascii=False, indent=2))
+        os.replace(tmp, self._user_presets_file())
+
+    def _reload_presets_combo(self, select_title: str | None = None) -> None:
+        if not hasattr(self, "preset_combo"):
             return
-        pr = PRESETS[idx]
-        if pr["prompt"]:
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self._all_presets: list[dict] = []
+        sys_titles = get_preset_titles()
+        for i, pr in enumerate(PRESETS):
+            item = dict(pr)
+            item["_user"] = False
+            self._all_presets.append(item)
+            self.preset_combo.addItem(sys_titles[i] if i < len(sys_titles) else pr.get("title", ""))
+        for up in self._load_user_presets():
+            item = dict(up)
+            item["_user"] = True
+            self._all_presets.append(item)
+            self.preset_combo.addItem("★ " + str(up.get("title", "")))
+        target_idx = 0
+        if select_title:
+            for i, it in enumerate(self._all_presets):
+                if it.get("_user") and it.get("title") == select_title:
+                    target_idx = i
+                    break
+        self.preset_combo.setCurrentIndex(target_idx)
+        self.preset_combo.blockSignals(False)
+        if hasattr(self, "btn_del_preset"):
+            cur_u = 0 <= target_idx < len(self._all_presets) and bool(self._all_presets[target_idx].get("_user"))
+            self.btn_del_preset.setVisible(cur_u)
+
+    def _save_user_preset(self) -> None:
+        is_ru = get_lang() == "ru"
+        prompt = self.prompt_edit.toPlainText().strip()
+        if not prompt:
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала введите текст промпта." if is_ru else "Enter a prompt first.")
+            return
+        idlg = QtWidgets.QInputDialog(self)
+        idlg.setWindowTitle("Сохранить пресет" if is_ru else "Save preset")
+        idlg.setLabelText("Название пресета:" if is_ru else "Preset name:")
+        idlg.setMinimumWidth(440)
+        idlg.resize(440, 140)
+        if idlg.layout(): idlg.layout().setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetDefaultConstraint)
+        ok = bool(idlg.exec())
+        title = idlg.textValue()
+        title = title.strip()
+        if not ok or not title:
+            return
+        items = [x for x in self._load_user_presets() if x.get("title") != title]
+        items.insert(0, {
+            "title": title,
+            "prompt": prompt,
+            "neg": self.neg_prompt_edit.text().strip(),
+            "steps": self.steps_slider.value(),
+            "cfg": round(self.cfg_slider.value() / 10.0, 1),
+            "strength": round(self.strength_slider.value() / 10.0, 2) if hasattr(self, "strength_slider") else 0.5,
+        })
+        self._write_user_presets(items)
+        self._reload_presets_combo(select_title=title)
+        self.statusBar().showMessage((f"Пресет «{title}» сохранён" if is_ru else f"Preset «{title}» saved"), 4000)
+
+    def _delete_user_preset(self) -> None:
+        idx = self.preset_combo.currentIndex()
+        all_p = getattr(self, "_all_presets", [])
+        if idx < 0 or idx >= len(all_p) or not all_p[idx].get("_user"):
+            return
+        is_ru = get_lang() == "ru"
+        title = str(all_p[idx].get("title", ""))
+        if not ask_yes_no(self, APP_NAME, (f"Удалить пресет «{title}»?" if is_ru else f"Delete preset «{title}»?")):
+            return
+        items = [x for x in self._load_user_presets() if x.get("title") != title]
+        self._write_user_presets(items)
+        self._reload_presets_combo()
+        self.statusBar().showMessage((f"Пресет «{title}» удалён" if is_ru else f"Preset «{title}» deleted"), 4000)
+
+    def _apply_preset(self, idx: int) -> None:
+        all_p = getattr(self, "_all_presets", [])
+        is_user = 0 <= idx < len(all_p) and bool(all_p[idx].get("_user"))
+        if hasattr(self, "btn_del_preset"):
+            self.btn_del_preset.setVisible(is_user)
+        if idx <= 0 or idx >= len(all_p):
+            return
+        pr = all_p[idx]
+        if pr.get("prompt"):
             self.prompt_edit.setPlainText(pr["prompt"])
-        self.neg_prompt_edit.setText(pr["neg"])
-        if pr["steps"] is not None:
+        self.neg_prompt_edit.setText(pr.get("neg", ""))
+        if pr.get("steps") is not None:
             self.steps_slider.setValue(int(pr["steps"]))
-        if pr["cfg"] is not None:
-            self.cfg_slider.setValue(int(round(pr["cfg"] * 10)))
+        if pr.get("cfg") is not None:
+            self.cfg_slider.setValue(int(round(float(pr["cfg"]) * 10)))
+        if pr.get("strength") is not None and hasattr(self, "strength_slider"):
+            self.strength_slider.setValue(int(round(float(pr["strength"]) * 10)))
 
 
     def toggle_lang(self) -> None:
@@ -1553,10 +1707,103 @@ class MainWindow(QtWidgets.QMainWindow):
         lay.addWidget(self._row(b_gh, b_ok))
         dlg.exec()
 
+    def _history_file(self) -> str:
+        return os.path.join(OUTPUTS_DIR, "history.json")
+
+    def _load_history(self) -> dict:
+        hp = self._history_file()
+        try:
+            if os.path.isfile(hp):
+                data = json.loads(open(hp, "r", encoding="utf-8").read())
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_history_record(self, img_path: str, rec: dict) -> None:
+        try:
+            os.makedirs(OUTPUTS_DIR, exist_ok=True)
+            data = self._load_history()
+            data[os.path.basename(img_path)] = rec
+            if len(data) > 500:
+                for k in list(data.keys())[:-500]:
+                    data.pop(k, None)
+            tmp = self._history_file() + ".tmp"
+            open(tmp, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+            os.replace(tmp, self._history_file())
+        except Exception:
+            pass
+
+    def _update_history_panel(self, path: str | None) -> None:
+        if not hasattr(self, "hist_lbl"):
+            return
+        is_ru = get_lang() == "ru"
+        if not path:
+            self.hist_lbl.setText("Выберите кадр в ленте" if is_ru else "Select an image in gallery")
+            self.btn_restore_hist.setEnabled(False)
+            return
+        rec = self._load_history().get(os.path.basename(path))
+        if not isinstance(rec, dict):
+            self.hist_lbl.setText((f"{os.path.basename(path)}\n(нет сохранённых параметров)" if is_ru else f"{os.path.basename(path)}\n(no saved parameters)"))
+            self.btn_restore_hist.setEnabled(False)
+            return
+        pr = str(rec.get("prompt", "")).strip()
+        if len(pr) > 95:
+            pr = pr[:92] + "..."
+        info = (
+            f"<b>{rec.get('model', '')}</b><br>"
+            f"{rec.get('width', '?')}×{rec.get('height', '?')} · Steps: {rec.get('steps', '?')} · CFG: {rec.get('cfg', '?')} · Seed: {rec.get('seed', -1)}<br>"
+            f"<i>{pr}</i>"
+        )
+        self.hist_lbl.setText(info)
+        self.btn_restore_hist.setEnabled(True)
+
+    def _restore_selected_history(self) -> None:
+        item = self.gallery.currentItem()
+        path = item.data(Qt.ItemDataRole.UserRole) if item else getattr(self, "current_image_path", None)
+        self._restore_history_for_path(path)
+
+    def _restore_history_for_path(self, path: str | None) -> None:
+        if not path:
+            return
+        is_ru = get_lang() == "ru"
+        rec = self._load_history().get(os.path.basename(path))
+        if not isinstance(rec, dict):
+            self.statusBar().showMessage("Для этого файла нет сохранённых параметров." if is_ru else "No saved parameters for this image.", 4000)
+            return
+        if rec.get("mode") == "edit":
+            self.btn_edit.setChecked(True)
+        else:
+            self.btn_txt.setChecked(True)
+        m_name = str(rec.get("model", ""))
+        if m_name:
+            idx = self.model_combo.findText(m_name)
+            if idx >= 0:
+                self.model_combo.setCurrentIndex(idx)
+        self.prompt_edit.setPlainText(str(rec.get("prompt", "")))
+        self.neg_prompt_edit.setText(str(rec.get("neg_prompt", "")))
+        w, h = rec.get("width"), rec.get("height")
+        if w and h:
+            for i in range(self.res_combo.count()):
+                if self.res_combo.itemData(i) == (w, h):
+                    self.res_combo.setCurrentIndex(i)
+                    break
+        if rec.get("steps") is not None:
+            self.steps_slider.setValue(int(rec["steps"]))
+        if rec.get("cfg") is not None:
+            self.cfg_slider.setValue(int(round(float(rec["cfg"]) * 10)))
+        if rec.get("strength") is not None and hasattr(self, "strength_slider"):
+            self.strength_slider.setValue(int(round(float(rec["strength"]) * 10)))
+        if rec.get("seed") is not None and hasattr(self, "seed_spin"):
+            self.seed_spin.setValue(int(rec["seed"]))
+        self.statusBar().showMessage(f"Настройки восстановлены из {os.path.basename(path)}" if is_ru else f"Settings restored from {os.path.basename(path)}", 5000)
+
     def _on_gallery_clicked(self, item) -> None:
         path = item.data(Qt.ItemDataRole.UserRole)
         if path:
             self.display_image(path)
+            self._update_history_panel(path)
 
     def _on_gallery_menu(self, pos) -> None:
         item = self.gallery.itemAt(pos)
@@ -1565,8 +1812,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.gallery.setCurrentItem(item)
         menu = QtWidgets.QMenu(self)
         is_ru = get_lang() == "ru"
+        act_rst = menu.addAction("↺ Повторить настройки" if is_ru else "↺ Restore settings")
         act_del = menu.addAction("Удалить изображение" if is_ru else "Delete image")
-        if menu.exec(self.gallery.mapToGlobal(pos)) == act_del:
+        chosen = menu.exec(self.gallery.mapToGlobal(pos))
+        if chosen == act_rst:
+            self._restore_history_for_path(item.data(Qt.ItemDataRole.UserRole))
+        elif chosen == act_del:
             self._delete_selected_gallery_item()
 
     def _delete_selected_gallery_item(self) -> None:
