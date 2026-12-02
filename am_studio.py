@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.7.1"
 
 import json
 import urllib.request
@@ -302,6 +302,24 @@ class CompareImageView(QtWidgets.QLabel):
 
 
 class ArrowComboBox(QtWidgets.QComboBox):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setMaxVisibleItems(16)
+        v = self.view()
+        if v is not None:
+            v.setTextElideMode(Qt.TextElideMode.ElideNone)
+            v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    def showPopup(self) -> None:
+        v = self.view()
+        if v is not None:
+            w = max(self.width(), v.sizeHintForColumn(0) + 36)
+            v.setMinimumWidth(w)
+            win = v.window()
+            if win is not None:
+                win.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        super().showPopup()
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         painter = QtGui.QPainter(self)
@@ -385,8 +403,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage(f"Движок: {self.sd_cli}" if get_lang() == "ru" else f"Backend: {self.sd_cli}")
 
         for cb in (self.model_combo, self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo, self.res_combo):
-            cb.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            cb.setMinimumContentsLength(10)
+            cb.setMinimumWidth(140)
         self.model_combo.currentIndexChanged.connect(self._auto_select_components)
         self._apply_placeholder()
 
@@ -1890,7 +1907,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #centerTitle { font-size: 14px; font-weight: 600; color: #1f2937; }
         #hint, .hint { color: #6b7280; font-size: 12px; }
         #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
-        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 8px; }
+        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 26px 4px 8px; }
         QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
         QComboBox::drop-down { border: none; width: 22px; }
         QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
@@ -1945,7 +1962,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     #sliderValue { color: #ffffff; font-weight: 600; min-width: 26px; }
 
     QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 4px;
-                padding: 4px 8px; }
+                padding: 4px 26px 4px 8px; }
     QComboBox:hover { border-color: #454952; }
     QComboBox::drop-down { border: none; width: 22px; }
     QComboBox::down-arrow { image: none; border-left: 4px solid transparent;
