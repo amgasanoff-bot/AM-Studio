@@ -686,7 +686,7 @@ class MainWindow(QtWidgets.QMainWindow):
         g_row = QtWidgets.QHBoxLayout()
         g_row.setContentsMargins(0, 0, 0, 0)
         g_row.setSpacing(8)
-        g_row.addWidget(self.auto_upscale_chk)
+        v.addWidget(self.auto_upscale_chk)
         g_row.addWidget(self.generate_btn, 3)
         g_row.addWidget(self.cancel_btn, 1)
         v.addLayout(g_row)
