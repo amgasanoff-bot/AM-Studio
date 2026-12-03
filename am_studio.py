@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 
 import json
 import urllib.request
@@ -674,6 +674,9 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addLayout(params_row)
 
         # --- Генерация ---
+        self.auto_upscale_chk = QtWidgets.QCheckBox("Авто-апскейл 2x после генерации" if get_lang() == "ru" else "Auto-upscale 2x after generation")
+        self.auto_upscale_chk.setChecked(bool(_read_config().get("auto_upscale_2x", False)))
+        self.auto_upscale_chk.toggled.connect(lambda v: _write_config({"auto_upscale_2x": bool(v)}))
         self.generate_btn = self._btn(tr("generate"), self.on_generate)
         self.generate_btn.setObjectName("primaryBtn")
         self.generate_btn.setMinimumHeight(38)
@@ -759,21 +762,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.upscale_4x_btn.setToolTip("Апскейл 4x (ESRGAN)" if is_ru else "Upscale 4x (ESRGAN)")
         self.upscale_4x_btn.setEnabled(False)
 
+        self.copy_btn = self._btn("📋", self.copy_current_image)
+        self.copy_btn.setToolTip("Копировать в буфер обмена (Ctrl+C)" if is_ru else "Copy to clipboard (Ctrl+C)")
+        self.copy_btn.setEnabled(False)
+
         self.save_btn = self._btn("💾", self.save_as)
         self.save_btn.setToolTip("Сохранить как..." if is_ru else "Save as...")
+        self.copy_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
 
         self.del_btn = self._btn("🗑", self.delete_current_image)
         self.del_btn.setToolTip("Удалить изображение" if is_ru else "Delete image")
         self.del_btn.setEnabled(False)
 
+        self._copy_sc = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Copy, self)
+        self._copy_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._copy_sc.activated.connect(self._on_copy_shortcut)
+
         for b in (self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
-                  self.upscale_2x_btn, self.upscale_4x_btn, self.save_btn, self.del_btn):
+                  self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn):
             b.setMinimumHeight(30)
             b.setStyleSheet("padding: 0px 8px; font-size: 13px; font-weight: 600;")
 
         v.addWidget(self._row(self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
-                              self.upscale_2x_btn, self.upscale_4x_btn, self.save_btn, self.del_btn))
+                              self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn))
         return w
 
         return scroll
@@ -1058,7 +1070,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "strength": strength,
             "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
         }
-        args = self._build_args(model, prompt, W, H, steps, cfg, edit_mode, strength)
+        edit_input = self._prepare_edit_input(self.input_image_path, max(W, H, 1536)) if (edit_mode and self.input_image_path) else self.input_image_path
+        args = self._build_args(model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input)
         self.statusBar().showMessage(" ".join([self.sd_cli] + args))
 
         self.log_view.clear()
@@ -1069,6 +1082,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.generate_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
 
+        self._cleanup_process()
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyRead.connect(self._read_output)
@@ -1087,13 +1101,28 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
             self.seed_spin.setValue(self.last_seed)
 
-    def _prepare_edit_input(self, path: str) -> str:
+    def _cleanup_process(self) -> None:
+        old = getattr(self, "process", None)
+        if old is not None:
+            try:
+                old.readyRead.disconnect()
+                old.finished.disconnect()
+                old.errorOccurred.disconnect()
+            except Exception:
+                pass
+            if old.state() != QProcess.ProcessState.NotRunning:
+                old.kill()
+                old.waitForFinished(1500)
+            old.deleteLater()
+            self.process = None
+
+    def _prepare_edit_input(self, path: str, max_side: int = 1536) -> str:
         reader = QtGui.QImageReader(path)
         reader.setAutoTransform(True)
         sz = reader.size()
-        max_side = 1536
-        if sz.isValid() and max(sz.width(), sz.height()) > max_side:
-            scaled_sz = sz.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio)
+        limit = max(1536, int(max_side))
+        if sz.isValid() and max(sz.width(), sz.height()) > limit:
+            scaled_sz = sz.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio)
             reader.setScaledSize(scaled_sz)
             img = reader.read()
             if not img.isNull():
@@ -1104,7 +1133,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return tmp_in
         return path
 
-    def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength):
+    def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input_path=None):
         vae = self.vae_combo.currentData()
         clip = self.clip_combo.currentData()
         llm = self.llm_combo.currentData()
@@ -1129,11 +1158,12 @@ class MainWindow(QtWidgets.QMainWindow):
         args += ["--vae-tiling"]
         args += ["-o", self.out_path]
 
-        if edit_mode and self.input_image_path:
+        eff_in = edit_input_path or self.input_image_path
+        if edit_mode and eff_in:
             if llm or llmvision:
-                args += ["-r", self.input_image_path]
+                args += ["-r", eff_in]
             else:
-                args += ["-i", self.input_image_path, "--strength", f"{strength}"]
+                args += ["-i", eff_in, "--strength", f"{strength}"]
         if vae:
             args += ["--vae", vae]
         if clip:
@@ -1247,6 +1277,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.btn_split_compare.setChecked(True)
             self.refresh_gallery()
             self._update_history_panel(self.out_path)
+            if not up_src and getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked():
+                QtCore.QTimer.singleShot(120, lambda: self.upscale_current_image(2))
         else:
             self._append_log(f"· Завершено (код {code}).")
             self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
@@ -1259,6 +1291,101 @@ class MainWindow(QtWidgets.QMainWindow):
             self.upscale_4x_btn.setEnabled(True)
 
     # -------------------------------------------------------------- image ----
+    def _on_copy_shortcut(self) -> None:
+        fw = QtWidgets.QApplication.focusWidget()
+        if isinstance(fw, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+            return
+        self.copy_current_image()
+
+    def copy_current_image(self) -> None:
+        path = getattr(self, "current_image_path", None)
+        img = QtGui.QImage(path) if (path and os.path.isfile(path)) else (self.current_pixmap.toImage() if getattr(self, "current_pixmap", None) else QtGui.QImage())
+        if img.isNull():
+            return
+        cb = QtWidgets.QApplication.clipboard()
+        if cb is not None:
+            cb.setImage(img)
+            self.statusBar().showMessage("Изображение скопировано в буфер обмена" if get_lang() == "ru" else "Image copied to clipboard", 3500)
+
+    def _export_ui_state(self) -> dict:
+        return {
+            "geometry": self.saveGeometry(),
+            "edit_mode": bool(self.btn_edit.isChecked()),
+            "input_image_path": getattr(self, "input_image_path", None),
+            "current_image_path": getattr(self, "current_image_path", None),
+            "split_visible": bool(getattr(self, "btn_split_compare", None) and self.btn_split_compare.isVisible()),
+            "split_checked": bool(getattr(self, "btn_split_compare", None) and self.btn_split_compare.isChecked()),
+            "split_ratio": getattr(self.image_view, "split_ratio", 0.5),
+            "model": self.model_combo.currentData(),
+            "preset": self.preset_combo.currentText() if hasattr(self, "preset_combo") else "",
+            "prompt": self.prompt_edit.toPlainText(),
+            "neg_prompt": self.neg_prompt_edit.text(),
+            "res_idx": self.res_combo.currentIndex(),
+            "steps": self.steps_slider.value(),
+            "cfg": self.cfg_slider.value(),
+            "strength": self.strength_slider.value(),
+            "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
+            "seed_locked": bool(getattr(self, "lock_seed_btn", None) and self.lock_seed_btn.isChecked()),
+            "auto_upscale": bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()),
+        }
+
+    def _import_ui_state(self, st: dict) -> None:
+        if not st:
+            return
+        if st.get("geometry"):
+            self.restoreGeometry(st["geometry"])
+        self.btn_edit.setChecked(bool(st.get("edit_mode")))
+        self.btn_txt.setChecked(not bool(st.get("edit_mode")))
+        if st.get("model"):
+            idx = self.model_combo.findData(st["model"])
+            if idx >= 0:
+                self.model_combo.setCurrentIndex(idx)
+        if st.get("preset") and hasattr(self, "preset_combo"):
+            pidx = self.preset_combo.findText(st["preset"])
+            if pidx >= 0:
+                self.preset_combo.blockSignals(True)
+                self.preset_combo.setCurrentIndex(pidx)
+                self.preset_combo.blockSignals(False)
+        self.prompt_edit.setPlainText(st.get("prompt", ""))
+        self.neg_prompt_edit.setText(st.get("neg_prompt", ""))
+        if 0 <= st.get("res_idx", -1) < self.res_combo.count():
+            self.res_combo.setCurrentIndex(st["res_idx"])
+        self.steps_slider.setValue(st.get("steps", 4))
+        self.cfg_slider.setValue(st.get("cfg", 10))
+        self.strength_slider.setValue(st.get("strength", 6))
+        if hasattr(self, "seed_spin"):
+            self.seed_spin.setValue(st.get("seed", -1))
+        if hasattr(self, "lock_seed_btn"):
+            self.lock_seed_btn.setChecked(bool(st.get("seed_locked", False)))
+        if hasattr(self, "auto_upscale_chk"):
+            self.auto_upscale_chk.setChecked(bool(st.get("auto_upscale", False)))
+        in_p = st.get("input_image_path")
+        if in_p and os.path.isfile(in_p):
+            self.input_image_path = in_p
+            if hasattr(self, "input_lbl"):
+                self.input_lbl.setText(f"{tr('selected')}: {os.path.basename(in_p)}")
+        cur_p = st.get("current_image_path")
+        if cur_p and os.path.isfile(cur_p):
+            self.display_image(cur_p)
+            if st.get("split_visible") and in_p and os.path.isfile(in_p) and hasattr(self, "btn_split_compare"):
+                self.image_view.split_ratio = st.get("split_ratio", 0.5)
+                self.image_view.set_compare(self._load_bounded_pixmap(in_p, 2048), self.current_pixmap, bool(st.get("split_checked", True)))
+                self.btn_split_compare.setVisible(True)
+                self.btn_split_compare.setChecked(bool(st.get("split_checked", True)))
+
+    def _switch_language_live(self, new_lang: str, dlg=None) -> None:
+        if new_lang == get_lang():
+            return
+        set_lang(new_lang)
+        st = self._export_ui_state()
+        if dlg is not None:
+            dlg.accept()
+        new_win = MainWindow()
+        new_win.show()
+        new_win._import_ui_state(st)
+        self.close()
+        self.deleteLater()
+
     def _apply_placeholder(self) -> None:
         self.current_pixmap = None
         self.current_image_path = None
@@ -1323,6 +1450,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.upscale_4x_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
 
+        self._cleanup_process()
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyRead.connect(self._read_output)
@@ -1355,6 +1483,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "upscale_2x_btn"):
             self.upscale_2x_btn.setEnabled(True)
             self.upscale_4x_btn.setEnabled(True)
+        self.copy_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
         self.center_title.setText(os.path.basename(path))
@@ -1584,10 +1713,7 @@ class MainWindow(QtWidgets.QMainWindow):
         MODELS_DIR = new_dir
         COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
         ensure_dirs()
-        os.makedirs(AM_DIR, exist_ok=True)
-        data = json.loads(open(CONFIG_PATH, "r", encoding="utf-8").read()) if os.path.isfile(CONFIG_PATH) else {}
-        data["models_dir"] = "" if os.path.abspath(new_dir) == os.path.abspath(DEFAULT_MODELS_DIR) else new_dir
-        open(CONFIG_PATH, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+        _write_config({"models_dir": "" if os.path.abspath(new_dir) == os.path.abspath(DEFAULT_MODELS_DIR) else new_dir})
         if lbl_widget is not None:
             lbl_widget.setText(MODELS_DIR)
         self.refresh_models()
@@ -1674,6 +1800,17 @@ class MainWindow(QtWidgets.QMainWindow):
         th_lay.addWidget(b_dark)
         th_lay.addWidget(b_gray); th_lay.addWidget(b_light)
         lay.addWidget(th_box)
+
+        lang_box = QtWidgets.QGroupBox("Язык интерфейса" if is_ru else "Interface language")
+        lang_lay = QtWidgets.QHBoxLayout(lang_box)
+        b_ru = self._btn("🇷🇺 Русский")
+        b_en = self._btn("🇬🇧 English")
+        b_ru.setCheckable(True); b_en.setCheckable(True)
+        b_ru.setChecked(is_ru); b_en.setChecked(not is_ru)
+        b_ru.clicked.connect(lambda: self._switch_language_live("ru", dlg))
+        b_en.clicked.connect(lambda: self._switch_language_live("en", dlg))
+        lang_lay.addWidget(b_ru); lang_lay.addWidget(b_en)
+        lay.addWidget(lang_box)
 
         gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
         gl = QtWidgets.QVBoxLayout(gb)
@@ -1888,9 +2025,6 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         pal.setColor(QtGui.QPalette.ColorRole.Highlight, QtGui.QColor("#2b579a"))
         pal.setColor(QtGui.QPalette.ColorRole.HighlightedText, QtGui.QColor("#ffffff"))
     app.setPalette(pal)
-    if (theme or CURRENT_THEME) == "gray":
-        app.setStyleSheet(open(__file__,encoding="utf-8").read().split("    qss = \"\"\"")[1].split("\"\"\"")[0].replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242"))
-        return
     if (theme or CURRENT_THEME) == "light":
         light_qss = """
         * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
@@ -2021,6 +2155,8 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QListWidget::item:hover { background: #23252c; }
     QListWidget::item:selected { background: #3a1214; border: 1px solid #ed1c24; }
     """
+    if (theme or CURRENT_THEME) == "gray":
+        qss = qss.replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242")
     app.setStyleSheet(qss)
 
 
