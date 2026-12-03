@@ -937,10 +937,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if img.isNull():
             return
         rot = img.transformed(QtGui.QTransform().rotate(angle), Qt.TransformationMode.SmoothTransformation)
-        if rot.save(cur):
-            self.display_image(cur)
-            if hasattr(self, "_refresh_gallery"):
-                self._refresh_gallery()
+        in_out = os.path.abspath(os.path.dirname(cur)) == os.path.abspath(OUTPUTS_DIR)
+        target_path = cur if in_out else ts_filename("rot")
+        if rot.save(target_path):
+            self.display_image(target_path)
+            if hasattr(self, "refresh_gallery"):
+                self.refresh_gallery()
 
     def rotate_input_image(self, angle: int) -> None:
         import tempfile
@@ -1258,7 +1260,10 @@ class MainWindow(QtWidgets.QMainWindow):
             up_mult = getattr(self, "_upscale_mult", 4)
             self._upscale_src = None
             self._upscale_mult = 4
-            if up_src and up_mult == 2 and os.path.isfile(self.out_path):
+            up_mname = getattr(self, "_upscale_model_name", "")
+            self._upscale_model_name = ""
+            is_native_2x = ("2x" in up_mname or "x2" in up_mname) and ("4x" not in up_mname and "x4" not in up_mname)
+            if up_src and up_mult == 2 and not is_native_2x and os.path.isfile(self.out_path):
                 img4 = QtGui.QImage(self.out_path)
                 if not img4.isNull() and img4.width() >= 4 and img4.height() >= 4:
                     img2 = img4.scaled(img4.width() // 2, img4.height() // 2,
@@ -1375,15 +1380,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.btn_split_compare.setChecked(bool(st.get("split_checked", True)))
 
     def _switch_language_live(self, new_lang: str, dlg=None) -> None:
-        if new_lang == get_lang():
+        old_lang = get_lang()
+        if new_lang == old_lang:
             return
-        set_lang(new_lang)
         st = self._export_ui_state()
+        set_lang(new_lang)
+        try:
+            new_win = MainWindow()
+            new_win._import_ui_state(st)
+            new_win.show()
+        except Exception:
+            set_lang(old_lang)
+            return
         if dlg is not None:
             dlg.accept()
-        new_win = MainWindow()
-        new_win.show()
-        new_win._import_ui_state(st)
         self.close()
         self.deleteLater()
 
@@ -1544,8 +1554,19 @@ class MainWindow(QtWidgets.QMainWindow):
         if not path:
             return
         qs.setValue("last_save_dir", os.path.dirname(path))
-        pix = QPixmap(self.current_image_path)
-        if pix.save(path):
+        ok_save = False
+        try:
+            if os.path.splitext(self.current_image_path)[1].lower() == os.path.splitext(path)[1].lower():
+                shutil.copy2(self.current_image_path, path)
+                ok_save = True
+            else:
+                rd = QtGui.QImageReader(self.current_image_path)
+                im = rd.read()
+                if not im.isNull():
+                    ok_save = im.save(path)
+        except Exception:
+            ok_save = False
+        if ok_save:
             self.statusBar().showMessage((f"Сохранено: {os.path.basename(path)}" if is_ru else f"Saved: {os.path.basename(path)}"))
         else:
             QtWidgets.QMessageBox.warning(self, APP_NAME, ("Не удалось сохранить файл." if is_ru else "Failed to save file."))
@@ -1595,7 +1616,8 @@ class MainWindow(QtWidgets.QMainWindow):
         fp = self._user_presets_file()
         try:
             if os.path.isfile(fp):
-                data = json.loads(open(fp, "r", encoding="utf-8").read())
+                with open(fp, "r", encoding="utf-8") as f:
+                    data = json.load(f)
                 if isinstance(data, list):
                     return [x for x in data if isinstance(x, dict) and x.get("title")]
         except Exception:
@@ -1605,7 +1627,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _write_user_presets(self, items: list[dict]) -> None:
         os.makedirs(AM_DIR, exist_ok=True)
         tmp = self._user_presets_file() + ".tmp"
-        open(tmp, "w", encoding="utf-8").write(json.dumps(items, ensure_ascii=False, indent=2))
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self._user_presets_file())
 
     def _reload_presets_combo(self, select_title: str | None = None) -> None:
@@ -1871,7 +1894,8 @@ class MainWindow(QtWidgets.QMainWindow):
         hp = self._history_file()
         try:
             if os.path.isfile(hp):
-                data = json.loads(open(hp, "r", encoding="utf-8").read())
+                with open(hp, "r", encoding="utf-8") as f:
+                    data = json.load(f)
                 if isinstance(data, dict):
                     return data
         except Exception:
@@ -1887,7 +1911,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 for k in list(data.keys())[:-500]:
                     data.pop(k, None)
             tmp = self._history_file() + ".tmp"
-            open(tmp, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2))
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
             os.replace(tmp, self._history_file())
         except Exception:
             pass
