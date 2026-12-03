@@ -21,7 +21,7 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 
 ### Installation
 
-Download the latest release for your OS from the **[Releases](https://github.com)** page:
+Download the latest release for your OS from the **[Releases]([https://github.com](https://github.com/amgasanoff-bot/AM-Studio/releases))** page:
 
 - **Windows (10–11):** Run `AM-Studio-v0.7.1-Setup.exe` (installer) or extract `AM-Studio-v0.7.1-win64-vulkan.zip` (portable).
 - **Linux (Ubuntu / Debian / Mint):**
