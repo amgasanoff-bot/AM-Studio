@@ -21,7 +21,7 @@
 
 ### Установка
 
-Скачайте свежую сборку для вашей системы со страницы **[Релизов](https://github.com)**:
+Скачайте свежую сборку для вашей системы со страницы **[Релизов]([https://github.com](https://github.com/amgasanoff-bot/AM-Studio/releases))**:
 
 - **Windows (10–11):** запустите установщик `AM-Studio-v0.7.1-Setup.exe` или распакуйте портативный архив `AM-Studio-v0.7.1-win64-vulkan.zip`.
 - **Linux (Ubuntu / Debian / Mint):**
