@@ -1671,7 +1671,12 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 W, H = 1024, 1024
         steps, cfg, strength = self.steps_slider.value(), self.cfg_slider.value() / 10.0, self.strength_slider.value() / 10.0
-        self.out_path, self._pending_hist = os.path.join(self._batch_dst_dir, f"{base}_am.png"), None
+        self.out_path = os.path.join(self._batch_dst_dir, f"{base}_am.png")
+        self._pending_hist = {
+            "out_path": self.out_path, "mode": "edit", "model": os.path.basename(model),
+            "prompt": prompt, "w": W, "h": H, "steps": steps, "cfg": cfg,
+            "seed": -1, "strength": strength, "input_path": src_file,
+        }
         edit_input = self._prepare_edit_input(src_file, max(W, H, 1536))
         args = self._build_args(model, prompt, W, H, steps, cfg, True, strength, edit_input)
         self.log_view.clear()
