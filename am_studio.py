@@ -720,6 +720,25 @@ class MainWindow(QtWidgets.QMainWindow):
         scroll.setWidget(body)
         return scroll
 
+    def _pencil_icon(self) -> QtGui.QIcon:
+        pm = QPixmap(18, 18)
+        pm.fill(Qt.GlobalColor.transparent)
+        pt = QtGui.QPainter(pm)
+        pt.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        col = QtGui.QColor("#111827") if CURRENT_THEME == "light" else QtGui.QColor("#e5e7eb")
+        pen = QtGui.QPen(col, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        pt.setPen(pen)
+        pt.drawPolygon(QtGui.QPolygonF([
+            QtCore.QPointF(3.0, 15.0),
+            QtCore.QPointF(3.8, 11.4),
+            QtCore.QPointF(12.2, 3.0),
+            QtCore.QPointF(15.0, 5.8),
+            QtCore.QPointF(6.6, 14.2),
+        ]))
+        pt.drawLine(QtCore.QPointF(10.6, 4.6), QtCore.QPointF(13.4, 7.4))
+        pt.end()
+        return QtGui.QIcon(pm)
+
     def _build_center(self) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
@@ -787,7 +806,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_rot_right.setToolTip("Повернуть вправо на 90°" if is_ru else "Rotate 90° CW")
         self.btn_rot_right.setEnabled(False)
 
-        self.edit_cur_btn = self._btn("✏ В редактор" if is_ru else "✏ To Editor", self.edit_current_image)
+        self.edit_cur_btn = self._btn("", self.edit_current_image)
+        self.edit_cur_btn.setIcon(self._pencil_icon())
+        self.edit_cur_btn.setIconSize(QtCore.QSize(17, 17))
         self.edit_cur_btn.setToolTip("Отправить это изображение в поле «Исходное фото» для дальнейшего редактирования" if is_ru else "Send this image to Input Photo for further editing")
         self.edit_cur_btn.setEnabled(False)
         self.btn_rot_left.setEnabled(False)
