@@ -739,6 +739,7 @@ class MainWindow(QtWidgets.QMainWindow):
         top_bar.addWidget(self.btn_split_compare)
         v.addLayout(top_bar)
 
+        self.center_stack = QtWidgets.QStackedWidget()
         self.image_view = CompareImageView("Изображение появится здесь после генерации")
         self.image_view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_view.setObjectName("imageView")
@@ -746,7 +747,36 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.setWordWrap(True)
         self.image_view.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
                                      QtWidgets.QSizePolicy.Policy.Expanding)
-        v.addWidget(self.image_view, stretch=1)
+        self.center_stack.addWidget(self.image_view)
+
+        batch_page = QtWidgets.QWidget()
+        bv = QtWidgets.QVBoxLayout(batch_page)
+        bv.setContentsMargins(0, 0, 0, 0)
+        bv.setSpacing(8)
+        b_bar = QtWidgets.QHBoxLayout()
+        b_bar.setContentsMargins(0, 0, 0, 0)
+        b_bar.setSpacing(8)
+        self.batch_mode_combo = ArrowComboBox()
+        self.batch_mode_combo.addItem("Редактирование по пресету / промпту" if get_lang() == "ru" else "Edit using preset / prompt", "edit")
+        self.batch_mode_combo.addItem("Только апскейл 2x (ESRGAN)" if get_lang() == "ru" else "Upscale 2x only (ESRGAN)", "up2")
+        self.batch_mode_combo.addItem("Только апскейл 4x (ESRGAN)" if get_lang() == "ru" else "Upscale 4x only (ESRGAN)", "up4")
+        self.btn_exit_batch = self._btn("✕ Закрыть папку" if get_lang() == "ru" else "✕ Close folder", self._clear_batch_folder)
+        b_bar.addWidget(self.batch_mode_combo, 1)
+        b_bar.addWidget(self.btn_exit_batch)
+        bv.addLayout(b_bar)
+
+        self.batch_grid = QtWidgets.QListWidget()
+        self.batch_grid.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
+        self.batch_grid.setIconSize(QtCore.QSize(148, 148))
+        self.batch_grid.setGridSize(QtCore.QSize(172, 184))
+        self.batch_grid.setResizeMode(QtWidgets.QListView.ResizeMode.Adjust)
+        self.batch_grid.setMovement(QtWidgets.QListView.Movement.Static)
+        self.batch_grid.setWordWrap(True)
+        self.batch_grid.setSpacing(8)
+        self.batch_grid.setStyleSheet("QListWidget { background: #14161b; border: 1px solid #262a33; border-radius: 8px; padding: 8px; } QListWidget::item { color: #d1d5db; font-size: 11px; }")
+        bv.addWidget(self.batch_grid, 1)
+        self.center_stack.addWidget(batch_page)
+        v.addWidget(self.center_stack, stretch=1)
 
         is_ru = get_lang() == "ru"
         self.btn_rot_left = self._btn("⟲", lambda: self.rotate_current_view(-90))
@@ -969,6 +999,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._set_input_image(out_path)
 
     def _set_input_image(self, path: str) -> None:
+        if not getattr(self, "_batch_active", False) and getattr(self, "_batch_files", None):
+            self._clear_batch_folder(keep_input=True)
         if not os.path.isfile(path) or not path.lower().endswith(IMAGE_EXTS):
             self.statusBar().showMessage("Не поддерживаемый файл изображения." if get_lang() == "ru" else "Unsupported image file.", 4000)
             return
@@ -1039,6 +1071,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----------------------------------------------------------- generate ---
     def on_generate(self) -> None:
+        if getattr(self, "_batch_files", None):
+            self._start_loaded_batch()
+            return
         if self.sd_cli is None:
             QtWidgets.QMessageBox.critical(
                 self, APP_NAME,
@@ -1458,84 +1493,88 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
 
+    def _clear_batch_folder(self, keep_input: bool = False) -> None:
+        self._batch_files = []
+        self._batch_folder_path = None
+        if hasattr(self, "batch_grid"):
+            self.batch_grid.clear()
+        if hasattr(self, "center_stack"):
+            self.center_stack.setCurrentIndex(0)
+        self.center_title.setText(tr("preview"))
+        if not keep_input and not getattr(self, "input_image_path", None):
+            self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No image selected")
+
     def open_batch_dialog(self) -> None:
         if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             return
         is_ru = get_lang() == "ru"
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Пакетная обработка папки" if is_ru else "Batch Folder Processing")
-        dlg.setMinimumWidth(460)
-        lay = QtWidgets.QVBoxLayout(dlg)
         qs = QtCore.QSettings("AM-Studio", "AM-Studio")
-        src_edit = QtWidgets.QLineEdit(qs.value("last_batch_src", "", type=str))
-        dst_edit = QtWidgets.QLineEdit(os.path.join(OUTPUTS_DIR, datetime.datetime.now().strftime("batch_%Y%m%d_%H%M")))
-
-        def pick_src():
-            d = QtWidgets.QFileDialog.getExistingDirectory(dlg, "Исходная папка" if is_ru else "Source folder", src_edit.text() or HOME)
-            if d:
-                src_edit.setText(d); qs.setValue("last_batch_src", d)
-
-        def pick_dst():
-            d = QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка сохранения" if is_ru else "Output folder", dst_edit.text() or OUTPUTS_DIR)
-            if d:
-                dst_edit.setText(d)
-
-        for lbl, ed, fn in (("Исходная папка:" if is_ru else "Source folder:", src_edit, pick_src),
-                            ("Папка сохранения:" if is_ru else "Output folder:", dst_edit, pick_dst)):
-            lay.addWidget(QtWidgets.QLabel(lbl))
-            row = QtWidgets.QHBoxLayout(); row.addWidget(ed, 1)
-            b = QtWidgets.QPushButton("Обзор…" if is_ru else "Browse…"); b.clicked.connect(fn); row.addWidget(b)
-            lay.addLayout(row)
-
-        mode_combo = ArrowComboBox()
-        mode_combo.addItem("Редактирование / Реставрация (по пресету из левой панели)" if is_ru else "Edit / Restore (using preset/prompt from left panel)", "edit")
-        mode_combo.addItem("Только апскейл 2x (Real-ESRGAN)" if is_ru else "Upscale 2x only (Real-ESRGAN)", "up2")
-        mode_combo.addItem("Только апскейл 4x (Real-ESRGAN)" if is_ru else "Upscale 4x only (Real-ESRGAN)", "up4")
-        lay.addWidget(QtWidgets.QLabel("Режим обработки:" if is_ru else "Mode:"))
-        lay.addWidget(mode_combo)
-
-        hint_lbl = QtWidgets.QLabel("⚠ Сначала выберите пресет или введите промпт в левой панели" if is_ru else "⚠ Please select a preset or enter a prompt in the left panel first")
-        hint_lbl.setStyleSheet("color: #f59e0b; font-size: 12px;")
-        def _upd_hint():
-            need = (mode_combo.currentData() == "edit") and (not self.prompt_edit.toPlainText().strip())
-            hint_lbl.setVisible(need)
-        _upd_hint()
-        mode_combo.currentIndexChanged.connect(_upd_hint)
-        lay.addWidget(hint_lbl)
-
-        auto_up = QtWidgets.QCheckBox("Авто-апскейл 2x после каждого фото" if is_ru else "Auto-upscale 2x after each photo")
-        auto_up.setChecked(bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()))
-        mode_combo.currentIndexChanged.connect(lambda: auto_up.setEnabled(mode_combo.currentData() == "edit"))
-        lay.addWidget(auto_up)
-
-        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject); lay.addWidget(btns)
-        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-
-        src_dir, dst_dir = src_edit.text().strip(), dst_edit.text().strip()
+        src_dir = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "Выберите папку с фотографиями" if is_ru else "Select folder with images",
+            qs.value("last_batch_src", HOME, type=str)
+        )
         if not src_dir or not os.path.isdir(src_dir):
             return
+        qs.setValue("last_batch_src", src_dir)
         files = sorted([os.path.join(src_dir, f) for f in os.listdir(src_dir) if f.lower().endswith(IMAGE_EXTS)])
         if not files:
-            QtWidgets.QMessageBox.information(self, APP_NAME, "В папке нет изображений." if is_ru else "No images in folder.")
-            return
-        b_mode = mode_combo.currentData()
-        if b_mode == "edit":
-            if not self.model_combo.currentData():
-                QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала выберите модель генерации в левой панели." if is_ru else "Please select a model in the left panel first.")
-                return
-            if not self.prompt_edit.toPlainText().strip():
-                QtWidgets.QMessageBox.warning(self, APP_NAME, "Для пакетного редактирования сначала выберите пресет (например, «1. Реставрация…») или введите промпт в левой панели." if is_ru else "For batch editing, please select a preset or enter a prompt in the left panel first.")
-                return
-        if b_mode != "edit" and not self._list_upscalers():
-            QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала скачайте модель апскейла." if is_ru else "Download an upscaler model first.")
+            QtWidgets.QMessageBox.information(self, APP_NAME, "В выбранной папке не найдено изображений." if is_ru else "No supported images found in this folder.")
             return
 
+        if not self.btn_edit.isChecked():
+            self.btn_edit.setChecked(True)
+        self.input_image_path = None
+        self.input_thumb.setPixmap(QPixmap())
+        self.btn_clear_photo.setVisible(False)
+        self._batch_files = files
+        self._batch_folder_path = src_dir
+        folder_name = os.path.basename(src_dir.rstrip(os.sep)) or src_dir
+        self.input_label.setText((f"Папка: {folder_name} ({len(files)} фото)" if is_ru else f"Folder: {folder_name} ({len(files)} files)"))
+        self.center_title.setText((f"Пакетная папка: {folder_name} — {len(files)} фото (нажмите «Сгенерировать»)" if is_ru else f"Batch folder: {folder_name} — {len(files)} images (click Generate)"))
+
+        self.batch_grid.clear()
+        for fpath in files:
+            reader = QtGui.QImageReader(fpath)
+            reader.setAutoTransform(True)
+            sz = reader.size()
+            if sz.isValid():
+                reader.setScaledSize(sz.scaled(148, 148, Qt.AspectRatioMode.KeepAspectRatio))
+            img = reader.read()
+            ico = QtGui.QIcon(QPixmap.fromImage(img)) if not img.isNull() else QtGui.QIcon()
+            it = QtWidgets.QListWidgetItem(ico, os.path.basename(fpath))
+            it.setToolTip(fpath)
+            self.batch_grid.addItem(it)
+
+        self.btn_split_compare.setVisible(False)
+        self.center_stack.setCurrentIndex(1)
+
+    def _start_loaded_batch(self) -> None:
+        is_ru = get_lang() == "ru"
+        files = list(getattr(self, "_batch_files", []))
+        if not files:
+            return
+        b_mode = self.batch_mode_combo.currentData()
+        if b_mode == "edit":
+            if not self.model_combo.currentData():
+                QtWidgets.QMessageBox.warning(self, APP_NAME, "Выберите модель генерации в левой панели." if is_ru else "Select a model in the left panel.")
+                return
+            if not self.prompt_edit.toPlainText().strip():
+                QtWidgets.QMessageBox.warning(self, APP_NAME, "Выберите пресет или введите промпт в левой панели." if is_ru else "Select a preset or enter a prompt in the left panel.")
+                return
+        else:
+            if not self._list_upscalers():
+                QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала скачайте модель апскейла в Менеджере моделей." if is_ru else "Download an upscaler model in Model Manager first.")
+                return
+
+        dst_dir = os.path.join(OUTPUTS_DIR, datetime.datetime.now().strftime("batch_%Y%m%d_%H%M"))
         os.makedirs(dst_dir, exist_ok=True)
-        self._batch_active, self._batch_queue = True, list(files)
-        self._batch_total, self._batch_done = len(files), 0
-        self._batch_dst_dir, self._batch_mode, self._batch_auto_up2 = dst_dir, b_mode, bool(auto_up.isChecked())
+        self._batch_active = True
+        self._batch_queue = files
+        self._batch_total = len(files)
+        self._batch_done = 0
+        self._batch_dst_dir = dst_dir
+        self._batch_mode = b_mode
+        self._batch_auto_up2 = bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked())
         self._run_next_batch_item()
 
     def _run_next_batch_item(self) -> None:
@@ -1561,7 +1600,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._upscale_file_internal(src_file, mult, out_override=os.path.join(self._batch_dst_dir, f"{base}_up{mult}x.png"))
             return
 
-        self._set_input_image(src_file)
         model, prompt = self.model_combo.currentData(), self.prompt_edit.toPlainText().strip()
         W, H = self.res_combo.currentData()
         steps, cfg, strength = self.steps_slider.value(), self.cfg_slider.value() / 10.0, self.strength_slider.value() / 10.0
