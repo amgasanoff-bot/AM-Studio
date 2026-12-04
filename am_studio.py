@@ -1534,7 +1534,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._reset_buttons()
             self.progress.setRange(0, 100); self.progress.setValue(100 if done > 0 else 0)
             self.progress.setFormat(f"Пакет завершён: {done}/{tot}" if is_ru else f"Batch done: {done}/{tot}")
-            self.statusBar().showMessage((f"Пакетная обработка завершена ({done}/{tot}) → {dst}" if is_ru else f"Batch finished ({done}/{tot}) → {dst}"), 8000)
+            self.statusBar().showMessage((f"Пакет завершён: {done}/{tot}" if is_ru else f"Batch finished: {done}/{tot}"), 8000)
             return
 
         src_file = self._batch_queue.pop(0)
