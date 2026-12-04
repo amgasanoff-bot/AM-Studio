@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.7.3"
+APP_VERSION = "0.8.0"
 
 import json
 import urllib.request
@@ -535,7 +535,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_clear_photo.setVisible(False)
         photo_row.addWidget(self.input_thumb)
         photo_row.addWidget(self.input_label, 1)
+        self.btn_batch_folder = self._btn("📂 Папка…" if get_lang() == "ru" else "📂 Batch…", self.open_batch_dialog)
+        self.btn_batch_folder.setToolTip("Пакетная обработка папки (реставрация или апскейл)" if get_lang() == "ru" else "Batch process a folder")
         photo_row.addWidget(self.btn_choose_photo)
+        photo_row.addWidget(self.btn_batch_folder)
         photo_row.addWidget(self.btn_clear_photo)
         ev.addLayout(photo_row)
         self.strength_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
@@ -1201,6 +1204,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return args
 
     def on_cancel(self) -> None:
+        self._batch_active = False
+        self._batch_queue = []
         self._cleanup_temp_inputs()
         if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
@@ -1270,6 +1275,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_error(self, err) -> None:
         self._cleanup_temp_inputs()
+        if getattr(self, "_batch_active", False):
+            QtCore.QTimer.singleShot(150, self._run_next_batch_item)
+            return
         self._append_log(f"!! Ошибка процесса: {err}")
         self._reset_buttons()
 
@@ -1308,6 +1316,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.btn_split_compare.setChecked(True)
             self.refresh_gallery()
             self._update_history_panel(self.out_path)
+            if getattr(self, "_batch_active", False):
+                if not up_src and getattr(self, "_batch_auto_up2", False):
+                    QtCore.QTimer.singleShot(120, lambda: self._upscale_file_internal(self.out_path, 2, out_override=self.out_path))
+                else:
+                    QtCore.QTimer.singleShot(120, self._run_next_batch_item)
+                return
             if not up_src and getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked():
                 QtCore.QTimer.singleShot(120, lambda: self.upscale_current_image(2))
         else:
@@ -1443,6 +1457,139 @@ class MainWindow(QtWidgets.QMainWindow):
     def edit_current_image(self) -> None:
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
+
+    def open_batch_dialog(self) -> None:
+        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+            return
+        is_ru = get_lang() == "ru"
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Пакетная обработка папки" if is_ru else "Batch Folder Processing")
+        dlg.setMinimumWidth(460)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        qs = QtCore.QSettings("AM-Studio", "AM-Studio")
+        src_edit = QtWidgets.QLineEdit(qs.value("last_batch_src", "", type=str))
+        dst_edit = QtWidgets.QLineEdit(os.path.join(OUTPUTS_DIR, time.strftime("batch_%Y%m%d_%H%M")))
+
+        def pick_src():
+            d = QtWidgets.QFileDialog.getExistingDirectory(dlg, "Исходная папка" if is_ru else "Source folder", src_edit.text() or HOME)
+            if d:
+                src_edit.setText(d); qs.setValue("last_batch_src", d)
+
+        def pick_dst():
+            d = QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка сохранения" if is_ru else "Output folder", dst_edit.text() or OUTPUTS_DIR)
+            if d:
+                dst_edit.setText(d)
+
+        for lbl, ed, fn in (("Исходная папка:" if is_ru else "Source folder:", src_edit, pick_src),
+                            ("Папка сохранения:" if is_ru else "Output folder:", dst_edit, pick_dst)):
+            lay.addWidget(QtWidgets.QLabel(lbl))
+            row = QtWidgets.QHBoxLayout(); row.addWidget(ed, 1)
+            b = QtWidgets.QPushButton("Обзор…" if is_ru else "Browse…"); b.clicked.connect(fn); row.addWidget(b)
+            lay.addLayout(row)
+
+        mode_combo = QtWidgets.QComboBox()
+        mode_combo.addItem("Редактирование / Реставрация по текущему промпту" if is_ru else "Edit / Restore with current prompt", "edit")
+        mode_combo.addItem("Только апскейл 2x (Real-ESRGAN)" if is_ru else "Upscale 2x only (Real-ESRGAN)", "up2")
+        mode_combo.addItem("Только апскейл 4x (Real-ESRGAN)" if is_ru else "Upscale 4x only (Real-ESRGAN)", "up4")
+        lay.addWidget(QtWidgets.QLabel("Режим обработки:" if is_ru else "Mode:"))
+        lay.addWidget(mode_combo)
+
+        auto_up = QtWidgets.QCheckBox("Авто-апскейл 2x после каждого фото" if is_ru else "Auto-upscale 2x after each photo")
+        auto_up.setChecked(bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()))
+        mode_combo.currentIndexChanged.connect(lambda: auto_up.setEnabled(mode_combo.currentData() == "edit"))
+        lay.addWidget(auto_up)
+
+        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject); lay.addWidget(btns)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+
+        src_dir, dst_dir = src_edit.text().strip(), dst_edit.text().strip()
+        if not src_dir or not os.path.isdir(src_dir):
+            return
+        files = sorted([os.path.join(src_dir, f) for f in os.listdir(src_dir) if f.lower().endswith(IMAGE_EXTS)])
+        if not files:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "В папке нет изображений." if is_ru else "No images in folder.")
+            return
+        b_mode = mode_combo.currentData()
+        if b_mode == "edit" and (not self.model_combo.currentData() or not self.prompt_edit.toPlainText().strip()):
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Выберите модель и введите промпт." if is_ru else "Select model and enter prompt.")
+            return
+        if b_mode != "edit" and not self._list_upscalers():
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала скачайте модель апскейла." if is_ru else "Download an upscaler model first.")
+            return
+
+        os.makedirs(dst_dir, exist_ok=True)
+        self._batch_active, self._batch_queue = True, list(files)
+        self._batch_total, self._batch_done = len(files), 0
+        self._batch_dst_dir, self._batch_mode, self._batch_auto_up2 = dst_dir, b_mode, bool(auto_up.isChecked())
+        self._run_next_batch_item()
+
+    def _run_next_batch_item(self) -> None:
+        is_ru = get_lang() == "ru"
+        if not getattr(self, "_batch_active", False) or not getattr(self, "_batch_queue", []):
+            done, tot = getattr(self, "_batch_done", 0), getattr(self, "_batch_total", 0)
+            dst = getattr(self, "_batch_dst_dir", OUTPUTS_DIR)
+            self._batch_active, self._batch_queue = False, []
+            self._reset_buttons()
+            self.progress.setRange(0, 100); self.progress.setValue(100 if done > 0 else 0)
+            self.progress.setFormat(f"Пакет завершён: {done}/{tot}" if is_ru else f"Batch done: {done}/{tot}")
+            self.statusBar().showMessage((f"Пакетная обработка завершена ({done}/{tot}) → {dst}" if is_ru else f"Batch finished ({done}/{tot}) → {dst}"), 8000)
+            return
+
+        src_file = self._batch_queue.pop(0)
+        self._batch_done += 1
+        idx, tot = self._batch_done, self._batch_total
+        base = os.path.splitext(os.path.basename(src_file))[0]
+        self.statusBar().showMessage((f"Пакет {idx}/{tot}: {os.path.basename(src_file)}" if is_ru else f"Batch {idx}/{tot}: {os.path.basename(src_file)}"))
+
+        if self._batch_mode in ("up2", "up4"):
+            mult = 2 if self._batch_mode == "up2" else 4
+            self._upscale_file_internal(src_file, mult, out_override=os.path.join(self._batch_dst_dir, f"{base}_up{mult}x.png"))
+            return
+
+        self._set_input_image(src_file)
+        model, prompt = self.model_combo.currentData(), self.prompt_edit.toPlainText().strip()
+        W, H = self.res_combo.currentData()
+        steps, cfg, strength = self.steps_slider.value(), self.cfg_slider.value() / 10.0, self.strength_slider.value() / 10.0
+        self.out_path, self._pending_hist = os.path.join(self._batch_dst_dir, f"{base}_am.png"), None
+        edit_input = self._prepare_edit_input(src_file, max(W, H, 1536))
+        args = self._build_args(model, prompt, W, H, steps, cfg, True, strength, edit_input)
+        self.log_view.clear()
+        self._append_log(f"[Batch {idx}/{tot}] {os.path.basename(src_file)}")
+        self._append_log("$ " + self.sd_cli + " " + " ".join(args))
+        self.progress.setRange(0, 0)
+        self.progress.setFormat(f"Пакет {idx}/{tot}: генерация…" if is_ru else f"Batch {idx}/{tot}: generating…")
+        self._stage = "load"
+        self.generate_btn.setEnabled(False); self.cancel_btn.setEnabled(True)
+        self._start_sd_process(args)
+
+    def _upscale_file_internal(self, src_file: str, mult: int = 2, out_override: str = None) -> None:
+        upscalers = self._list_upscalers()
+        if not upscalers:
+            return
+        up_model = upscalers[0]
+        src_path = self._prepare_edit_input(src_file, allow_downscale=False)
+        self._upscale_src, self._upscale_mult = src_file, mult
+        self._upscale_model_name = os.path.basename(up_model).lower()
+        self.out_path = out_override or ts_filename(f"am_up{mult}x")
+        args = ["-M", "upscale", "--upscale-model", up_model, "--upscale-tile-size", "128", "-i", src_path, "-o", self.out_path]
+        self.log_view.clear(); self._append_log("$ " + self.sd_cli + " " + " ".join(args))
+        self.progress.setRange(0, 0)
+        self.progress.setFormat(f"Апскейл {mult}x (ESRGAN)…" if get_lang() == "ru" else f"Upscaling {mult}x (ESRGAN)…")
+        self._stage = "upscale"
+        self.generate_btn.setEnabled(False); self.cancel_btn.setEnabled(True)
+        self._start_sd_process(args)
+
+    def _start_sd_process(self, args: list) -> None:
+        self._cleanup_process()
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyRead.connect(self._read_output)
+        self.process.finished.connect(self._on_finished)
+        self.process.errorOccurred.connect(self._on_error)
+        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
+        self.process.start(self.sd_cli, args)
 
     def upscale_current_image(self, mult: int = 2) -> None:
         if not self.current_image_path or not os.path.isfile(self.current_image_path):
