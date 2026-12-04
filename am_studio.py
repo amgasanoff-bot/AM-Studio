@@ -1487,7 +1487,7 @@ class MainWindow(QtWidgets.QMainWindow):
             b = QtWidgets.QPushButton("Обзор…" if is_ru else "Browse…"); b.clicked.connect(fn); row.addWidget(b)
             lay.addLayout(row)
 
-        mode_combo = QtWidgets.QComboBox()
+        mode_combo = ArrowComboBox()
         mode_combo.addItem("Редактирование / Реставрация (по пресету из левой панели)" if is_ru else "Edit / Restore (using preset/prompt from left panel)", "edit")
         mode_combo.addItem("Только апскейл 2x (Real-ESRGAN)" if is_ru else "Upscale 2x only (Real-ESRGAN)", "up2")
         mode_combo.addItem("Только апскейл 4x (Real-ESRGAN)" if is_ru else "Upscale 4x only (Real-ESRGAN)", "up4")
