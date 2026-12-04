@@ -1468,7 +1468,7 @@ class MainWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(dlg)
         qs = QtCore.QSettings("AM-Studio", "AM-Studio")
         src_edit = QtWidgets.QLineEdit(qs.value("last_batch_src", "", type=str))
-        dst_edit = QtWidgets.QLineEdit(os.path.join(OUTPUTS_DIR, time.strftime("batch_%Y%m%d_%H%M")))
+        dst_edit = QtWidgets.QLineEdit(os.path.join(OUTPUTS_DIR, datetime.datetime.now().strftime("batch_%Y%m%d_%H%M")))
 
         def pick_src():
             d = QtWidgets.QFileDialog.getExistingDirectory(dlg, "Исходная папка" if is_ru else "Source folder", src_edit.text() or HOME)
