@@ -1657,6 +1657,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
         model, prompt = self.model_combo.currentData(), self.prompt_edit.toPlainText().strip()
         W, H = self.res_combo.currentData()
+        if W <= 0 or H <= 0:
+            rdr = QtGui.QImageReader(src_file)
+            rdr.setAutoTransform(True)
+            r_sz = rdr.size()
+            if r_sz.isValid() and r_sz.width() > 0 and r_sz.height() > 0:
+                iw, ih = r_sz.width(), r_sz.height()
+                if int(rdr.transformation()) in (4, 5, 6, 7):
+                    iw, ih = ih, iw
+                scale = 1024.0 / max(iw, ih)
+                W = max(512, int(round((iw * scale) / 32.0)) * 32)
+                H = max(512, int(round((ih * scale) / 32.0)) * 32)
+            else:
+                W, H = 1024, 1024
         steps, cfg, strength = self.steps_slider.value(), self.cfg_slider.value() / 10.0, self.strength_slider.value() / 10.0
         self.out_path, self._pending_hist = os.path.join(self._batch_dst_dir, f"{base}_am.png"), None
         edit_input = self._prepare_edit_input(src_file, max(W, H, 1536))
