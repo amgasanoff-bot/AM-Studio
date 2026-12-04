@@ -20,6 +20,7 @@ stable-diffusion.cpp (sd-cli, Vulkan).
 """
 
 import os
+import hashlib
 import sys
 import re
 import datetime
