@@ -756,12 +756,8 @@ class MainWindow(QtWidgets.QMainWindow):
         b_bar = QtWidgets.QHBoxLayout()
         b_bar.setContentsMargins(0, 0, 0, 0)
         b_bar.setSpacing(8)
-        self.batch_mode_combo = ArrowComboBox()
-        self.batch_mode_combo.addItem("Редактирование по пресету / промпту" if get_lang() == "ru" else "Edit using preset / prompt", "edit")
-        self.batch_mode_combo.addItem("Только апскейл 2x (ESRGAN)" if get_lang() == "ru" else "Upscale 2x only (ESRGAN)", "up2")
-        self.batch_mode_combo.addItem("Только апскейл 4x (ESRGAN)" if get_lang() == "ru" else "Upscale 4x only (ESRGAN)", "up4")
         self.btn_exit_batch = self._btn("✕ Закрыть папку" if get_lang() == "ru" else "✕ Close folder", self._clear_batch_folder)
-        b_bar.addWidget(self.batch_mode_combo, 1)
+        b_bar.addStretch(1)
         b_bar.addWidget(self.btn_exit_batch)
         bv.addLayout(b_bar)
 
@@ -1501,6 +1497,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "center_stack"):
             self.center_stack.setCurrentIndex(0)
         self.center_title.setText(tr("preview"))
+        if not getattr(self, "current_image_path", None) and hasattr(self, "upscale_2x_btn"):
+            self.upscale_2x_btn.setEnabled(False)
+            self.upscale_4x_btn.setEnabled(False)
         if not keep_input and not getattr(self, "input_image_path", None):
             self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No image selected")
 
@@ -1546,14 +1545,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.batch_grid.addItem(it)
 
         self.btn_split_compare.setVisible(False)
+        self.upscale_2x_btn.setEnabled(True)
+        self.upscale_4x_btn.setEnabled(True)
         self.center_stack.setCurrentIndex(1)
 
-    def _start_loaded_batch(self) -> None:
+    def _start_loaded_batch(self, forced_mode: str = "edit") -> None:
         is_ru = get_lang() == "ru"
         files = list(getattr(self, "_batch_files", []))
         if not files:
             return
-        b_mode = self.batch_mode_combo.currentData()
+        b_mode = forced_mode
         if b_mode == "edit":
             if not self.model_combo.currentData():
                 QtWidgets.QMessageBox.warning(self, APP_NAME, "Выберите модель генерации в левой панели." if is_ru else "Select a model in the left panel.")
@@ -1643,6 +1644,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.start(self.sd_cli, args)
 
     def upscale_current_image(self, mult: int = 2) -> None:
+        if getattr(self, "_batch_files", None):
+            self._start_loaded_batch(f"up{mult}")
+            return
         if not self.current_image_path or not os.path.isfile(self.current_image_path):
             return
         if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
