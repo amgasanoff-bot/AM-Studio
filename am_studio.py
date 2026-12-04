@@ -441,7 +441,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return l
 
     def _style_auto_upscale_chk(self) -> None:
-        is_light = getattr(self, "theme", "dark") == "light"
+        is_light = (QtCore.QSettings("AM-Studio", "AM-Studio").value("theme", "dark", type=str) == "light") or (getattr(self, "current_theme", "") == "light")
         bg = "#ffffff" if is_light else "#2b303b"
         bd = "#8b95a5" if is_light else "#9aa4b2"
         hv = "#f3f4f6" if is_light else "#343a46"
