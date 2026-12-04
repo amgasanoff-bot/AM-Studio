@@ -787,8 +787,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_rot_right.setToolTip("Повернуть вправо на 90°" if is_ru else "Rotate 90° CW")
         self.btn_rot_right.setEnabled(False)
 
-        self.edit_cur_btn = self._btn("✏", self.edit_current_image)
-        self.edit_cur_btn.setToolTip("Редактировать это фото" if is_ru else "Edit this photo")
+        self.edit_cur_btn = self._btn("✏ В редактор" if is_ru else "✏ To Editor", self.edit_current_image)
+        self.edit_cur_btn.setToolTip("Отправить это изображение в поле «Исходное фото» для дальнейшего редактирования" if is_ru else "Send this image to Input Photo for further editing")
         self.edit_cur_btn.setEnabled(False)
         self.btn_rot_left.setEnabled(False)
         self.btn_rot_right.setEnabled(False)
@@ -844,6 +844,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.gallery.setSpacing(6)
         self.gallery.setUniformItemSizes(True)
         self.gallery.itemClicked.connect(self._on_gallery_clicked)
+        self.gallery.itemDoubleClicked.connect(lambda item: (self._on_gallery_clicked(item), self.edit_current_image()))
         self.gallery.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.gallery.customContextMenuRequested.connect(self._on_gallery_menu)
         del_act = QtGui.QAction(tr("delete"), self.gallery)
