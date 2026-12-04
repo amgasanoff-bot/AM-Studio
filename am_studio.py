@@ -1207,7 +1207,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._batch_active = False
         self._batch_queue = []
         self._cleanup_temp_inputs()
-        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+        if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
             self._append_log("— Процесс остановлен пользователем.")
 
@@ -1459,7 +1459,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._set_input_image(self.current_image_path)
 
     def open_batch_dialog(self) -> None:
-        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+        if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             return
         is_ru = get_lang() == "ru"
         dlg = QtWidgets.QDialog(self)
@@ -1594,7 +1594,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def upscale_current_image(self, mult: int = 2) -> None:
         if not self.current_image_path or not os.path.isfile(self.current_image_path):
             return
-        if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
+        if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
             return
         is_ru = get_lang() == "ru"
         upscalers = self._list_upscalers()
