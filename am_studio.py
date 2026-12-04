@@ -756,8 +756,11 @@ class MainWindow(QtWidgets.QMainWindow):
         b_bar = QtWidgets.QHBoxLayout()
         b_bar.setContentsMargins(0, 0, 0, 0)
         b_bar.setSpacing(8)
+        self.btn_open_batch_out = self._btn("📂 Открыть результаты" if get_lang() == "ru" else "📂 Open results", self._open_batch_results_dir)
+        self.btn_open_batch_out.setVisible(False)
         self.btn_exit_batch = self._btn("✕ Закрыть папку" if get_lang() == "ru" else "✕ Close folder", self._clear_batch_folder)
         b_bar.addStretch(1)
+        b_bar.addWidget(self.btn_open_batch_out)
         b_bar.addWidget(self.btn_exit_batch)
         bv.addLayout(b_bar)
 
@@ -1297,7 +1300,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.progress.setRange(0, 100)
                     val = min(100, int(round(cur * 100 / tot)))
                     self.progress.setValue(val)
-                    self.progress.setFormat(f"Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"Generating: step {cur} of {tot} (%p%)")
+                    b_pref = f"[{self._batch_done}/{self._batch_total}] " if getattr(self, "_batch_active", False) else ""; self.progress.setFormat(f"{b_pref}Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"{b_pref}Generating: step {cur} of {tot} (%p%)")
                     if cur >= tot:
                         self._stage = "vae"
                         self.progress.setRange(0, 0)
@@ -1489,11 +1492,20 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.current_image_path and os.path.isfile(self.current_image_path):
             self._set_input_image(self.current_image_path)
 
+    def _open_batch_results_dir(self) -> None:
+        d = getattr(self, "_batch_dst_dir", None) or OUTPUTS_DIR
+        if os.path.isdir(d):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+
     def _clear_batch_folder(self, keep_input: bool = False) -> None:
         self._batch_files = []
         self._batch_folder_path = None
+        self._batch_dst_dir = None
+        if hasattr(self, "btn_open_batch_out"):
+            self.btn_open_batch_out.setVisible(False)
         if hasattr(self, "batch_grid"):
             self.batch_grid.clear()
+        self.refresh_gallery()
         if hasattr(self, "center_stack"):
             self.center_stack.setCurrentIndex(0)
         self.center_title.setText(tr("preview"))
@@ -1569,6 +1581,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         dst_dir = os.path.join(OUTPUTS_DIR, datetime.datetime.now().strftime("batch_%Y%m%d_%H%M"))
         os.makedirs(dst_dir, exist_ok=True)
+        if hasattr(self, "btn_open_batch_out"):
+            self.btn_open_batch_out.setVisible(True)
         self._batch_active = True
         self._batch_queue = files
         self._batch_total = len(files)
@@ -1582,6 +1596,10 @@ class MainWindow(QtWidgets.QMainWindow):
         is_ru = get_lang() == "ru"
         if not getattr(self, "_batch_active", False) or not getattr(self, "_batch_queue", []):
             done, tot = getattr(self, "_batch_done", 0), getattr(self, "_batch_total", 0)
+            if hasattr(self, "batch_grid") and done > 0 and done - 1 < self.batch_grid.count():
+                last_it = self.batch_grid.item(done - 1)
+                last_it.setText("✓ " + os.path.basename(last_it.toolTip()))
+                last_it.setForeground(QtGui.QColor("#34d399"))
             dst = getattr(self, "_batch_dst_dir", OUTPUTS_DIR)
             self._batch_active, self._batch_queue = False, []
             self._reset_buttons()
@@ -1593,6 +1611,16 @@ class MainWindow(QtWidgets.QMainWindow):
         src_file = self._batch_queue.pop(0)
         self._batch_done += 1
         idx, tot = self._batch_done, self._batch_total
+        if hasattr(self, "batch_grid"):
+            if idx - 2 >= 0 and idx - 2 < self.batch_grid.count():
+                prev_it = self.batch_grid.item(idx - 2)
+                prev_it.setText("✓ " + os.path.basename(prev_it.toolTip()))
+                prev_it.setForeground(QtGui.QColor("#34d399"))
+            if idx - 1 < self.batch_grid.count():
+                cur_it = self.batch_grid.item(idx - 1)
+                cur_it.setText("⏳ " + os.path.basename(cur_it.toolTip()))
+                cur_it.setForeground(QtGui.QColor("#fbbf24"))
+                self.batch_grid.setCurrentItem(cur_it)
         base = os.path.splitext(os.path.basename(src_file))[0]
         self.statusBar().showMessage((f"Пакет {idx}/{tot}: {os.path.basename(src_file)}" if is_ru else f"Batch {idx}/{tot}: {os.path.basename(src_file)}"))
 
@@ -1805,11 +1833,12 @@ class MainWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------------------- gallery ---
     def refresh_gallery(self) -> None:
         self.gallery.clear()
-        if not os.path.isdir(OUTPUTS_DIR):
+        gal_dir = getattr(self, "_batch_dst_dir", None) or OUTPUTS_DIR
+        if not os.path.isdir(gal_dir):
             return
-        files = [f for f in os.listdir(OUTPUTS_DIR) if f.lower().endswith(IMAGE_EXTS)]
+        files = [f for f in os.listdir(gal_dir) if f.lower().endswith(IMAGE_EXTS)]
         try:
-            files.sort(key=lambda f: os.path.getmtime(os.path.join(OUTPUTS_DIR, f)), reverse=True)
+            files.sort(key=lambda f: os.path.getmtime(os.path.join(gal_dir, f)), reverse=True)
         except OSError:
             pass
         cache = getattr(self, "_thumb_cache", None)
@@ -1817,7 +1846,7 @@ class MainWindow(QtWidgets.QMainWindow):
             cache = {}
             self._thumb_cache = cache
         for name in files:
-            full = os.path.join(OUTPUTS_DIR, name)
+            full = os.path.join(gal_dir, name)
             try:
                 mt = os.path.getmtime(full)
             except OSError:
