@@ -682,6 +682,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # --- Генерация ---
         self.auto_upscale_chk = QtWidgets.QCheckBox("Авто-апскейл 2x после генерации" if get_lang() == "ru" else "Auto-upscale 2x after generation")
+        self.auto_upscale_chk.setStyleSheet("QCheckBox { spacing: 8px; } QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 2px solid #9aa4b2; background: #2b303b; } QCheckBox::indicator:hover { border-color: #f43f5e; background: #343a46; } QCheckBox::indicator:checked { background: #e11d48; border-color: #e11d48; }")
         self.auto_upscale_chk.setChecked(bool(_read_config().get("auto_upscale_2x", False)))
         self.auto_upscale_chk.toggled.connect(lambda v: _write_config({"auto_upscale_2x": bool(v)}))
         self.generate_btn = self._btn(tr("generate"), self.on_generate)
