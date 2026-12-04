@@ -1494,6 +1494,16 @@ class MainWindow(QtWidgets.QMainWindow):
         lay.addWidget(QtWidgets.QLabel("Режим обработки:" if is_ru else "Mode:"))
         lay.addWidget(mode_combo)
 
+        preset_lbl = QtWidgets.QLabel("Пресет (для режима редактирования):" if is_ru else "Preset (for edit mode):")
+        batch_preset = QtWidgets.QComboBox()
+        for i in range(self.preset_combo.count()):
+            batch_preset.addItem(self.preset_combo.itemText(i), self.preset_combo.itemData(i))
+        batch_preset.setCurrentIndex(self.preset_combo.currentIndex())
+        batch_preset.currentIndexChanged.connect(lambda idx: self.preset_combo.setCurrentIndex(idx))
+        mode_combo.currentIndexChanged.connect(lambda: (preset_lbl.setVisible(mode_combo.currentData() == "edit"), batch_preset.setVisible(mode_combo.currentData() == "edit")))
+        lay.addWidget(preset_lbl)
+        lay.addWidget(batch_preset)
+
         auto_up = QtWidgets.QCheckBox("Авто-апскейл 2x после каждого фото" if is_ru else "Auto-upscale 2x after each photo")
         auto_up.setChecked(bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()))
         mode_combo.currentIndexChanged.connect(lambda: auto_up.setEnabled(mode_combo.currentData() == "edit"))
