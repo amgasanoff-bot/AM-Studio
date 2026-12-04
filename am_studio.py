@@ -1488,21 +1488,20 @@ class MainWindow(QtWidgets.QMainWindow):
             lay.addLayout(row)
 
         mode_combo = QtWidgets.QComboBox()
-        mode_combo.addItem("Редактирование / Реставрация по текущему промпту" if is_ru else "Edit / Restore with current prompt", "edit")
+        mode_combo.addItem("Редактирование / Реставрация (по пресету из левой панели)" if is_ru else "Edit / Restore (using preset/prompt from left panel)", "edit")
         mode_combo.addItem("Только апскейл 2x (Real-ESRGAN)" if is_ru else "Upscale 2x only (Real-ESRGAN)", "up2")
         mode_combo.addItem("Только апскейл 4x (Real-ESRGAN)" if is_ru else "Upscale 4x only (Real-ESRGAN)", "up4")
         lay.addWidget(QtWidgets.QLabel("Режим обработки:" if is_ru else "Mode:"))
         lay.addWidget(mode_combo)
 
-        preset_lbl = QtWidgets.QLabel("Пресет (для режима редактирования):" if is_ru else "Preset (for edit mode):")
-        batch_preset = QtWidgets.QComboBox()
-        for i in range(self.preset_combo.count()):
-            batch_preset.addItem(self.preset_combo.itemText(i), self.preset_combo.itemData(i))
-        batch_preset.setCurrentIndex(self.preset_combo.currentIndex())
-        batch_preset.currentIndexChanged.connect(lambda idx: self.preset_combo.setCurrentIndex(idx))
-        mode_combo.currentIndexChanged.connect(lambda: (preset_lbl.setVisible(mode_combo.currentData() == "edit"), batch_preset.setVisible(mode_combo.currentData() == "edit")))
-        lay.addWidget(preset_lbl)
-        lay.addWidget(batch_preset)
+        hint_lbl = QtWidgets.QLabel("⚠ Сначала выберите пресет или введите промпт в левой панели" if is_ru else "⚠ Please select a preset or enter a prompt in the left panel first")
+        hint_lbl.setStyleSheet("color: #f59e0b; font-size: 12px;")
+        def _upd_hint():
+            need = (mode_combo.currentData() == "edit") and (not self.prompt_edit.toPlainText().strip())
+            hint_lbl.setVisible(need)
+        _upd_hint()
+        mode_combo.currentIndexChanged.connect(_upd_hint)
+        lay.addWidget(hint_lbl)
 
         auto_up = QtWidgets.QCheckBox("Авто-апскейл 2x после каждого фото" if is_ru else "Auto-upscale 2x after each photo")
         auto_up.setChecked(bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()))
