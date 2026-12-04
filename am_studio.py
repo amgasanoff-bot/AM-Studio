@@ -440,18 +440,6 @@ class MainWindow(QtWidgets.QMainWindow):
             l.setObjectName(obj)
         return l
 
-    def _style_auto_upscale_chk(self) -> None:
-        is_light = ("light" in globals().get("CURRENT_UI_THEME", ""))
-        bg = "#ffffff" if is_light else "#2b303b"
-        bd = "#8b95a5" if is_light else "#9aa4b2"
-        hv = "#f3f4f6" if is_light else "#343a46"
-        self.auto_upscale_chk.setStyleSheet(
-            f"QCheckBox {{ spacing: 8px; }} "
-            f"QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid {bd}; background: {bg}; }} "
-            f"QCheckBox::indicator:hover {{ border-color: #e11d48; background: {hv}; }} "
-            f"QCheckBox::indicator:checked {{ background: #e11d48; border-color: #e11d48; }}"
-        )
-
     def _build_left_panel(self) -> QtWidgets.QWidget:
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -705,7 +693,6 @@ class MainWindow(QtWidgets.QMainWindow):
         g_row = QtWidgets.QHBoxLayout()
         g_row.setContentsMargins(0, 0, 0, 0)
         g_row.setSpacing(8)
-        self._style_auto_upscale_chk()
         v.addWidget(self.auto_upscale_chk)
         g_row.addWidget(self.generate_btn, 3)
         g_row.addWidget(self.cancel_btn, 1)
@@ -2435,6 +2422,10 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         QListWidget::item { margin: 4px; border-radius: 6px; padding: 3px; }
         QListWidget::item:hover { background: #f3f4f6; }
         QListWidget::item:selected { background: #fee2e2; border: 1px solid #ed1c24; color: #111827; }
+        QCheckBox { spacing: 8px; }
+        QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #9ca3af; background: #ffffff; }
+        QCheckBox::indicator:hover { border-color: #ed1c24; background: #f9fafb; }
+        QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; }
         """
         app.setStyleSheet(light_qss)
         return
@@ -2516,6 +2507,10 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QListWidget::item { margin: 4px; border-radius: 6px; padding: 3px; }
     QListWidget::item:hover { background: #23252c; }
     QListWidget::item:selected { background: #3a1214; border: 1px solid #ed1c24; }
+    QCheckBox { spacing: 8px; }
+    QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #8b95a5; background: #2b303b; }
+    QCheckBox::indicator:hover { border-color: #ed1c24; background: #343a46; }
+    QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; }
     """
     if (theme or CURRENT_THEME) == "gray":
         qss = qss.replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242")
