@@ -2394,7 +2394,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
         QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 28px 4px 8px; }
         QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
-        QComboBox::drop-down { border: none; width: 28px; }
+        ArrowComboBox::drop-down { border: none; width: 28px; }
         QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
         QSlider::groove:horizontal { height: 4px; background: #d1d5db; border-radius: 2px; }
         QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
@@ -2453,8 +2453,8 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QComboBox { background: #202228; border: 1px solid #30323a; border-radius: 4px;
                 padding: 4px 28px 4px 8px; }
     QComboBox:hover { border-color: #454952; }
-    QComboBox::drop-down { border: none; width: 28px; }
-    QComboBox::down-arrow { image: none; border-left: 4px solid transparent;
+    ArrowComboBox::drop-down { border: none; width: 28px; }
+    ArrowComboBox::down-arrow { image: none; border-left: 4px solid transparent;
                             border-right: 4px solid transparent; border-top: 5px solid #9aa0a6;
                             margin-right: 8px; }
     QComboBox QAbstractItemView { background: #202228; border: 1px solid #30323a;
