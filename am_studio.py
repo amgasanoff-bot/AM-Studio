@@ -440,6 +440,18 @@ class MainWindow(QtWidgets.QMainWindow):
             l.setObjectName(obj)
         return l
 
+    def _style_auto_upscale_chk(self) -> None:
+        is_light = getattr(self, "_theme", "dark") == "light"
+        bg = "#ffffff" if is_light else "#2b303b"
+        bd = "#8b95a5" if is_light else "#9aa4b2"
+        hv = "#f3f4f6" if is_light else "#343a46"
+        self.auto_upscale_chk.setStyleSheet(
+            f"QCheckBox {{ spacing: 8px; }} "
+            f"QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid {bd}; background: {bg}; }} "
+            f"QCheckBox::indicator:hover {{ border-color: #e11d48; background: {hv}; }} "
+            f"QCheckBox::indicator:checked {{ background: #e11d48; border-color: #e11d48; }}"
+        )
+
     def _build_left_panel(self) -> QtWidgets.QWidget:
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
