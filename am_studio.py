@@ -1201,6 +1201,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return args
 
     def on_cancel(self) -> None:
+        self._cleanup_temp_inputs()
         if hasattr(self, "process") and self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.kill()
             self._append_log("— Процесс остановлен пользователем.")
