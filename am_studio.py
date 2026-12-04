@@ -324,6 +324,7 @@ class ArrowComboBox(QtWidgets.QComboBox):
             act.setChecked(i == cur)
             act.triggered.connect(lambda _checked=False, idx=i: self.setCurrentIndex(idx))
         menu.exec(self.mapToGlobal(QtCore.QPoint(0, self.height())))
+        menu.deleteLater()
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -978,15 +979,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if rot.save(target_path):
             self.display_image(target_path)
             if hasattr(self, "refresh_gallery"):
-                rem_1x = getattr(self, "_auto_up_remove_src", None)
-            if up_src and rem_1x and rem_1x == up_src and rem_1x != self.out_path:
-                self._auto_up_remove_src = None
-                if os.path.isfile(rem_1x):
-                    try:
-                        os.remove(rem_1x)
-                    except OSError:
-                        pass
-            self.refresh_gallery()
+                self.refresh_gallery()
 
     def rotate_input_image(self, angle: int) -> None:
         import tempfile
@@ -1001,7 +994,8 @@ class MainWindow(QtWidgets.QMainWindow):
         base_no_ext = os.path.splitext(os.path.basename(self.input_image_path))[0]
         if base_no_ext.endswith("_rot"):
             base_no_ext = base_no_ext[:-4]
-        out_path = os.path.join(tmp_dir, f"{base_no_ext}_rot.png")
+        h_pfx = hashlib.md5(self.input_image_path.encode("utf-8", "ignore")).hexdigest()[:8]
+        out_path = os.path.join(tmp_dir, f"{base_no_ext}_{h_pfx}_rot.png")
         if rot.save(out_path, "PNG"):
             self._set_input_image(out_path)
 
@@ -1025,7 +1019,8 @@ class MainWindow(QtWidgets.QMainWindow):
             tmp_dir = os.path.join(tempfile.gettempdir(), "am-studio-input")
             os.makedirs(tmp_dir, exist_ok=True)
             base_no_ext = os.path.splitext(os.path.basename(path))[0]
-            exif_fixed = os.path.join(tmp_dir, f"{base_no_ext}_oriented.png")
+            h_pfx = hashlib.md5(path.encode("utf-8", "ignore")).hexdigest()[:8]
+            exif_fixed = os.path.join(tmp_dir, f"{base_no_ext}_{h_pfx}_oriented.png")
             qimg.save(exif_fixed, "PNG")
             path = exif_fixed
 
@@ -1078,13 +1073,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ----------------------------------------------------------- generate ---
     def on_generate(self) -> None:
-        if getattr(self, "_batch_files", None):
-            self._start_loaded_batch()
-            return
         if self.sd_cli is None:
             QtWidgets.QMessageBox.critical(
                 self, APP_NAME,
                 "Исполняемый файл sd-cli не найден.\nУстановите stable-diffusion.cpp.")
+            return
+        if getattr(self, "_batch_files", None):
+            self._start_loaded_batch()
             return
 
         model = self.model_combo.currentData()
@@ -1106,25 +1101,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
         W, H = self.res_combo.currentData()
         if W <= 0 or H <= 0:
-            rdr = QtGui.QImageReader(src_file)
-            rdr.setAutoTransform(True)
-            r_sz = rdr.size()
-            if r_sz.isValid() and r_sz.width() > 0 and r_sz.height() > 0:
-                iw, ih = r_sz.width(), r_sz.height()
-                if getattr(rdr.transformation(), "value", 0) in (4, 5, 6, 7):
-                    iw, ih = ih, iw
-                scale = 1024.0 / max(iw, ih)
-                W = max(512, int(round((iw * scale) / 32.0)) * 32)
-                H = max(512, int(round((ih * scale) / 32.0)) * 32)
-            else:
-                W, H = 1024, 1024
-        if W <= 0 or H <= 0:
-            r_sz = QtGui.QImageReader(src_file).size()
-            if r_sz.isValid() and r_sz.width() > 0 and r_sz.height() > 0:
-                iw, ih = r_sz.width(), r_sz.height()
-                scale = 1024.0 / max(iw, ih)
-                W = max(512, int(round((iw * scale) / 32.0)) * 32)
-                H = max(512, int(round((ih * scale) / 32.0)) * 32)
+            if edit_mode and self.input_image_path and os.path.isfile(self.input_image_path):
+                rdr = QtGui.QImageReader(self.input_image_path)
+                rdr.setAutoTransform(True)
+                r_sz = rdr.size()
+                if r_sz.isValid() and r_sz.width() > 0 and r_sz.height() > 0:
+                    iw, ih = r_sz.width(), r_sz.height()
+                    if getattr(rdr.transformation(), "value", 0) in (4, 5, 6, 7):
+                        iw, ih = ih, iw
+                    scale = 1024.0 / max(iw, ih)
+                    W = max(512, int(round((iw * scale) / 32.0)) * 32)
+                    H = max(512, int(round((ih * scale) / 32.0)) * 32)
+                else:
+                    W, H = 1024, 1024
             else:
                 W, H = 1024, 1024
         steps = self.steps_slider.value()
@@ -1380,15 +1369,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.btn_split_compare.setChecked(True)
             self.refresh_gallery()
             self._update_history_panel(self.out_path)
+            self._cleanup_temp_inputs()
             if getattr(self, "_batch_active", False):
                 if not up_src and getattr(self, "_batch_auto_up2", False):
-                    QtCore.QTimer.singleShot(120, lambda: self._upscale_file_internal(self.out_path, 2, out_override=self.out_path))
+                    b_out = self.out_path
+                    QtCore.QTimer.singleShot(120, lambda p=b_out: self._upscale_file_internal(p, 2, out_override=p))
                 else:
                     QtCore.QTimer.singleShot(120, self._run_next_batch_item)
                 return
             if not up_src and getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked():
+                self._auto_up_remove_src = self.out_path
                 QtCore.QTimer.singleShot(120, lambda: self.upscale_current_image(2))
         else:
+            self._cleanup_temp_inputs()
             self._append_log(f"· Завершено (код {code}).")
             self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
 
@@ -1483,6 +1476,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.btn_split_compare.setChecked(bool(st.get("split_checked", True)))
 
     def _switch_language_live(self, new_lang: str, dlg=None) -> None:
+        if (getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning) or getattr(self, "_batch_active", False):
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Дождитесь завершения или остановите генерацию перед сменой языка." if get_lang() == "ru" else "Please finish or cancel generation before switching language.")
+            return
         old_lang = get_lang()
         if new_lang == old_lang:
             return
@@ -1622,6 +1618,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._batch_total = len(files)
         self._batch_done = 0
         self._batch_dst_dir = dst_dir
+        self._batch_uid = datetime.datetime.now().strftime("%H%M%S")
         self._batch_mode = b_mode
         self._batch_auto_up2 = bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked())
         self._run_next_batch_item()
@@ -1660,7 +1657,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self._batch_mode in ("up2", "up4"):
             mult = 2 if self._batch_mode == "up2" else 4
-            self._upscale_file_internal(src_file, mult, out_override=os.path.join(self._batch_dst_dir, f"{base}_up{mult}x.png"))
+            self._upscale_file_internal(src_file, mult, out_override=os.path.join(self._batch_dst_dir, f"{base}_{getattr(self, '_batch_uid', 'b')}_up{mult}x.png"))
             return
 
         model, prompt = self.model_combo.currentData(), self.prompt_edit.toPlainText().strip()
@@ -1679,7 +1676,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 W, H = 1024, 1024
         steps, cfg, strength = self.steps_slider.value(), self.cfg_slider.value() / 10.0, self.strength_slider.value() / 10.0
-        self.out_path = os.path.join(self._batch_dst_dir, f"{base}_am.png")
+        self.out_path = os.path.join(self._batch_dst_dir, f"{base}_{getattr(self, '_batch_uid', 'b')}_am.png")
         self._pending_hist = {
             "out_path": self.out_path, "mode": "edit", "model": os.path.basename(model),
             "prompt": prompt, "w": W, "h": H, "steps": steps, "cfg": cfg,
@@ -1897,6 +1894,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if cache is None:
             cache = {}
             self._thumb_cache = cache
+        valid_set = set(files)
+        for k in list(cache.keys()):
+            if os.path.basename(k[0]) not in valid_set:
+                cache.pop(k, None)
+        while len(cache) > 200:
+            cache.pop(next(iter(cache)))
         for name in files:
             full = os.path.join(OUTPUTS_DIR, name)
             try:
