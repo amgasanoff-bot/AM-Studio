@@ -1512,9 +1512,13 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, APP_NAME, "В папке нет изображений." if is_ru else "No images in folder.")
             return
         b_mode = mode_combo.currentData()
-        if b_mode == "edit" and (not self.model_combo.currentData() or not self.prompt_edit.toPlainText().strip()):
-            QtWidgets.QMessageBox.warning(self, APP_NAME, "Выберите модель и введите промпт." if is_ru else "Select model and enter prompt.")
-            return
+        if b_mode == "edit":
+            if not self.model_combo.currentData():
+                QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала выберите модель генерации в левой панели." if is_ru else "Please select a model in the left panel first.")
+                return
+            if not self.prompt_edit.toPlainText().strip():
+                QtWidgets.QMessageBox.warning(self, APP_NAME, "Для пакетного редактирования сначала выберите пресет (например, «1. Реставрация…») или введите промпт в левой панели." if is_ru else "For batch editing, please select a preset or enter a prompt in the left panel first.")
+                return
         if b_mode != "edit" and not self._list_upscalers():
             QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала скачайте модель апскейла." if is_ru else "Download an upscaler model first.")
             return
