@@ -1097,6 +1097,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         W, H = self.res_combo.currentData()
+        if W <= 0 or H <= 0:
+            r_sz = QtGui.QImageReader(src_file).size()
+            if r_sz.isValid() and r_sz.width() > 0 and r_sz.height() > 0:
+                iw, ih = r_sz.width(), r_sz.height()
+                scale = 1024.0 / max(iw, ih)
+                W = max(512, int(round((iw * scale) / 32.0)) * 32)
+                H = max(512, int(round((ih * scale) / 32.0)) * 32)
+            else:
+                W, H = 1024, 1024
         steps = self.steps_slider.value()
         cfg = self.cfg_slider.value() / 10.0
         strength = self.strength_slider.value() / 10.0
@@ -1559,6 +1568,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_split_compare.setVisible(False)
         self.upscale_2x_btn.setEnabled(True)
         self.upscale_4x_btn.setEnabled(True)
+        auto_lbl = "Как у фото (авто для каждого)" if is_ru else "Match photo (auto per image)"
+        if self.res_combo.count() == 0 or self.res_combo.itemData(0) != (0, 0):
+            self.res_combo.insertItem(0, auto_lbl, (0, 0))
+        self.res_combo.setCurrentIndex(0)
         self.center_stack.setCurrentIndex(1)
 
     def _start_loaded_batch(self, forced_mode: str = "edit") -> None:
@@ -1579,7 +1592,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.warning(self, APP_NAME, "Сначала скачайте модель апскейла в Менеджере моделей." if is_ru else "Download an upscaler model in Model Manager first.")
                 return
 
-        dst_dir = os.path.join(OUTPUTS_DIR, datetime.datetime.now().strftime("batch_%Y%m%d_%H%M"))
+        dst_dir = OUTPUTS_DIR
         os.makedirs(dst_dir, exist_ok=True)
         if hasattr(self, "btn_open_batch_out"):
             self.btn_open_batch_out.setVisible(True)
@@ -1833,12 +1846,12 @@ class MainWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------------------- gallery ---
     def refresh_gallery(self) -> None:
         self.gallery.clear()
-        gal_dir = getattr(self, "_batch_dst_dir", None) or OUTPUTS_DIR
+        gal_dir = OUTPUTS_DIR
         if not os.path.isdir(gal_dir):
             return
         files = [f for f in os.listdir(gal_dir) if f.lower().endswith(IMAGE_EXTS)]
         try:
-            files.sort(key=lambda f: os.path.getmtime(os.path.join(gal_dir, f)), reverse=True)
+            files.sort(key=lambda f: os.path.getmtime(os.path.join(OUTPUTS_DIR, f)), reverse=True)
         except OSError:
             pass
         cache = getattr(self, "_thumb_cache", None)
@@ -1846,7 +1859,7 @@ class MainWindow(QtWidgets.QMainWindow):
             cache = {}
             self._thumb_cache = cache
         for name in files:
-            full = os.path.join(gal_dir, name)
+            full = os.path.join(OUTPUTS_DIR, name)
             try:
                 mt = os.path.getmtime(full)
             except OSError:
