@@ -978,7 +978,15 @@ class MainWindow(QtWidgets.QMainWindow):
         if rot.save(target_path):
             self.display_image(target_path)
             if hasattr(self, "refresh_gallery"):
-                self.refresh_gallery()
+                rem_1x = getattr(self, "_auto_up_remove_src", None)
+            if up_src and rem_1x and rem_1x == up_src and rem_1x != self.out_path:
+                self._auto_up_remove_src = None
+                if os.path.isfile(rem_1x):
+                    try:
+                        os.remove(rem_1x)
+                    except OSError:
+                        pass
+            self.refresh_gallery()
 
     def rotate_input_image(self, angle: int) -> None:
         import tempfile
