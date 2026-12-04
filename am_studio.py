@@ -35,7 +35,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.7.2"
+APP_VERSION = "0.7.3"
 
 import json
 import urllib.request
@@ -90,7 +90,7 @@ OUTPUTS_DIR = os.path.join(AM_DIR, "outputs")
 
 MODEL_EXTS = (".gguf", ".safetensors")
 COMPONENT_EXTS = (".gguf", ".safetensors", ".bin")
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 
 RESOLUTIONS = [
     ("1024x1024 (1:1)", 1024, 1024),
@@ -285,8 +285,12 @@ class CompareImageView(QtWidgets.QLabel):
         if r.width() <= 0 or r.height() <= 0:
             pt.end()
             return
-        b_sc = self.before_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        a_sc = self.after_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        ck = (r.width(), r.height(), self.before_pixmap.cacheKey(), self.after_pixmap.cacheKey())
+        if getattr(self, "_cmp_cache_key", None) != ck:
+            self._cmp_b_sc = self.before_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._cmp_a_sc = self.after_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._cmp_cache_key = ck
+        b_sc, a_sc = self._cmp_b_sc, self._cmp_a_sc
         sw = int(r.width() * self.split_ratio)
         sx = r.left() + sw
         pt.drawPixmap(r.topLeft(), a_sc)
@@ -702,6 +706,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.logs_box = Collapsible("Логи sd-cli" if get_lang() == "ru" else "Logs (sd-cli)", expanded=False)
         self.log_view = QtWidgets.QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(1500)
         self.log_view.setMaximumHeight(160)
         self.log_view.setObjectName("logView")
         self.logs_box.add_widget(self.log_view)
@@ -920,7 +925,7 @@ class MainWindow(QtWidgets.QMainWindow):
             start_dir = os.path.expanduser("~")
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Выберите исходное фото" if get_lang() == "ru" else "Select input photo", start_dir,
-            "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;All files (*)"
         )
         if path:
             qs.setValue("last_input_dir", os.path.dirname(path))
@@ -937,8 +942,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if img.isNull():
             return
         rot = img.transformed(QtGui.QTransform().rotate(angle), Qt.TransformationMode.SmoothTransformation)
-        in_out = os.path.abspath(os.path.dirname(cur)) == os.path.abspath(OUTPUTS_DIR)
-        target_path = cur if in_out else ts_filename("rot")
+        target_path = ts_filename("rot")
         if rot.save(target_path):
             self.display_image(target_path)
             if hasattr(self, "refresh_gallery"):
@@ -1119,21 +1123,40 @@ class MainWindow(QtWidgets.QMainWindow):
             old.deleteLater()
             self.process = None
 
-    def _prepare_edit_input(self, path: str, max_side: int = 1536) -> str:
+    def _cleanup_temp_inputs(self) -> None:
+        for tp in getattr(self, "_temp_input_files", []):
+            try:
+                if tp and os.path.isfile(tp):
+                    os.remove(tp)
+            except OSError:
+                pass
+        self._temp_input_files = []
+
+    def _prepare_edit_input(self, path: str, max_side: int = 1536, allow_downscale: bool = True) -> str:
+        ext = os.path.splitext(path)[1].lower()
+        is_tiff = ext in (".tif", ".tiff")
         reader = QtGui.QImageReader(path)
         reader.setAutoTransform(True)
         sz = reader.size()
         limit = max(1536, int(max_side))
-        if sz.isValid() and max(sz.width(), sz.height()) > limit:
-            scaled_sz = sz.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio)
-            reader.setScaledSize(scaled_sz)
+        need_scale = allow_downscale and sz.isValid() and max(sz.width(), sz.height()) > limit
+        if need_scale or is_tiff:
+            if need_scale:
+                scaled_sz = sz.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio)
+                reader.setScaledSize(scaled_sz)
             img = reader.read()
             if not img.isNull():
+                import tempfile
                 os.makedirs(AM_DIR, exist_ok=True)
-                tmp_in = os.path.join(AM_DIR, ".tmp_edit_input.png")
-                img.save(tmp_in, "PNG")
-                self._append_log(f"[Info] Исходное фото сжато до {scaled_sz.width()}x{scaled_sz.height()} для защиты VRAM.")
-                return tmp_in
+                fd, tmp_in = tempfile.mkstemp(prefix=".tmp_in_", suffix=".png", dir=AM_DIR)
+                os.close(fd)
+                if img.save(tmp_in, "PNG"):
+                    self._temp_input_files = getattr(self, "_temp_input_files", []) + [tmp_in]
+                    if need_scale:
+                        self._append_log(f"[Info] Исходное фото сжато до {img.width()}x{img.height()} для защиты VRAM.")
+                    elif is_tiff:
+                        self._append_log(f"[Info] TIFF конвертирован в lossless PNG ({img.width()}x{img.height()}) для sd-cli.")
+                    return tmp_in
         return path
 
     def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input_path=None):
@@ -1245,6 +1268,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
 
     def _on_error(self, err) -> None:
+        self._cleanup_temp_inputs()
         self._append_log(f"!! Ошибка процесса: {err}")
         self._reset_buttons()
 
@@ -1444,8 +1468,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
             up_model, up_mult = chosen.data()
 
-        src_path = self.current_image_path
-        self._upscale_src = src_path
+        src_path = self._prepare_edit_input(self.current_image_path, allow_downscale=False)
+        self._upscale_src = self.current_image_path
         self._upscale_mult = up_mult
         self.out_path = ts_filename(f"am_up{up_mult}x")
         args = ["-M", "upscale", "--upscale-model", up_model, "--upscale-tile-size", "128", "-i", src_path, "-o", self.out_path]
@@ -1554,6 +1578,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not path:
             return
         qs.setValue("last_save_dir", os.path.dirname(path))
+        if os.path.exists(path):
+            q_msg = f"Файл «{os.path.basename(path)}» уже существует. Перезаписать?" if is_ru else f"File «{os.path.basename(path)}» already exists. Overwrite?"
+            if not ask_yes_no(self, APP_NAME, q_msg):
+                return
         ok_save = False
         try:
             if os.path.splitext(self.current_image_path)[1].lower() == os.path.splitext(path)[1].lower():
@@ -1581,18 +1609,29 @@ class MainWindow(QtWidgets.QMainWindow):
             files.sort(key=lambda f: os.path.getmtime(os.path.join(OUTPUTS_DIR, f)), reverse=True)
         except OSError:
             pass
+        cache = getattr(self, "_thumb_cache", None)
+        if cache is None:
+            cache = {}
+            self._thumb_cache = cache
         for name in files:
             full = os.path.join(OUTPUTS_DIR, name)
-            reader = QtGui.QImageReader(full)
-            reader.setAutoTransform(True)
-            sz = reader.size()
-            if sz.isValid():
-                reader.setScaledSize(sz.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio))
-            img = reader.read()
-            if img.isNull():
-                continue
-            scaled = QPixmap.fromImage(img)
-            item = QtWidgets.QListWidgetItem(QtGui.QIcon(scaled), name)
+            try:
+                mt = os.path.getmtime(full)
+            except OSError:
+                mt = 0
+            icon = cache.get((full, mt))
+            if icon is None:
+                reader = QtGui.QImageReader(full)
+                reader.setAutoTransform(True)
+                sz = reader.size()
+                if sz.isValid():
+                    reader.setScaledSize(sz.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio))
+                img = reader.read()
+                if img.isNull():
+                    continue
+                icon = QtGui.QIcon(QPixmap.fromImage(img))
+                cache[(full, mt)] = icon
+            item = QtWidgets.QListWidgetItem(icon, name)
             item.setData(Qt.ItemDataRole.UserRole, full)
             item.setSizeHint(QtCore.QSize(112, 128))
             item.setToolTip(full)
