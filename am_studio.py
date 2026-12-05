@@ -858,7 +858,14 @@ class MainWindow(QtWidgets.QMainWindow):
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(6)
-        v.addWidget(self._label("ЛЕНТА (OUTPUTS)" if get_lang() == "ru" else "GALLERY (OUTPUTS)", "groupTitle"))
+        gh = QtWidgets.QHBoxLayout()
+        gh.setContentsMargins(0, 0, 0, 0)
+        gh.addWidget(self._label("ЛЕНТА (OUTPUTS)" if get_lang() == "ru" else "GALLERY (OUTPUTS)", "groupTitle"), 1)
+        self.btn_clear_all_outputs = self._btn("🗑 Очистить" if get_lang() == "ru" else "🗑 Clear all", self.clear_all_outputs)
+        self.btn_clear_all_outputs.setToolTip("Удалить все изображения из ленты" if get_lang() == "ru" else "Delete all images from gallery")
+        self.btn_clear_all_outputs.setStyleSheet("padding: 2px 8px; font-size: 11px;")
+        gh.addWidget(self.btn_clear_all_outputs)
+        v.addLayout(gh)
 
         self.gallery = QtWidgets.QListWidget()
         self.gallery.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
@@ -953,7 +960,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---------------------------------------------------------------- режим --
     def clear_input_image(self) -> None:
+        old_in = getattr(self, "input_image_path", None)
         self.input_image_path = None
+        if old_in and getattr(self, "current_image_path", None) == old_in:
+            self._apply_placeholder()
         if hasattr(self, "input_thumb"):
             self.input_thumb.setPixmap(QPixmap())
             self.input_thumb.setText("🖼")
