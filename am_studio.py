@@ -98,6 +98,7 @@ RESOLUTIONS = [
     ("1216x832 (16:9)", 1216, 832),
     ("832x1216 (9:16)", 832, 1216),
     ("768x768 (Быстрый)", 768, 768),
+    ("1536x512 (3:1 Баннер)", 1536, 512),
 ]
 
 
@@ -1398,10 +1399,22 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._save_history_record(self.out_path, rec)
                 self._pending_hist = None
             self.display_image(self.out_path)
-            if up_src and os.path.isfile(up_src) and hasattr(self, "btn_split_compare"):
+            auto_rm = getattr(self, "_auto_up_remove_src", None)
+            self._auto_up_remove_src = None
+            show_cmp = bool(up_src and os.path.isfile(up_src) and (not auto_rm or self.btn_edit.isChecked()))
+            if show_cmp and hasattr(self, "btn_split_compare"):
                 self.image_view.set_compare(QPixmap(up_src), self.current_pixmap, True)
                 self.btn_split_compare.setVisible(True)
                 self.btn_split_compare.setChecked(True)
+            elif hasattr(self, "btn_split_compare") and not self.btn_edit.isChecked():
+                self.btn_split_compare.setChecked(False)
+                self.btn_split_compare.setVisible(False)
+                self.image_view.set_compare(None, None, False)
+            if auto_rm and os.path.isfile(auto_rm) and os.path.abspath(auto_rm) != os.path.abspath(self.out_path):
+                try:
+                    os.remove(auto_rm)
+                except OSError:
+                    pass
             self.refresh_gallery()
             self._update_history_panel(self.out_path)
             self._cleanup_temp_inputs()
