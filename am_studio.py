@@ -1915,6 +1915,30 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, APP_NAME, ("Не удалось сохранить файл." if is_ru else "Failed to save file."))
 
     # ------------------------------------------------------------- gallery ---
+    def clear_all_outputs(self) -> None:
+        is_ru = get_lang() == "ru"
+        if not os.path.isdir(OUTPUTS_DIR):
+            return
+        files = [f for f in os.listdir(OUTPUTS_DIR) if f.lower().endswith(IMAGE_EXTS)]
+        if not files:
+            return
+        ans = QtWidgets.QMessageBox.question(
+            self, APP_NAME,
+            (f"Удалить все изображения из ленты ({len(files)} шт.)?" if is_ru else f"Delete all {len(files)} images from gallery?"),
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No
+        )
+        if ans != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        for f in files:
+            try:
+                os.remove(os.path.join(OUTPUTS_DIR, f))
+            except OSError:
+                pass
+        self._thumb_cache = {}
+        if getattr(self, "current_image_path", None) and os.path.dirname(os.path.abspath(self.current_image_path)) == os.path.abspath(OUTPUTS_DIR):
+            self._apply_placeholder()
+        self.refresh_gallery()
+
     def refresh_gallery(self) -> None:
         self.gallery.clear()
         gal_dir = OUTPUTS_DIR
