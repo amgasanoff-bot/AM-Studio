@@ -36,7 +36,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.8.2"
 
 import json
 import urllib.request

@@ -41,17 +41,28 @@ jobs:
               z.extractall("sd-bin")
           '
           SD_BIN=$(find sd-bin -type f -name "sd-cli" | head -n 1)
+          SD_DIR=$(dirname "$SD_BIN")
           cp "$SD_BIN" ./sd-cli
           chmod +x ./sd-cli
+          install_name_tool -add_rpath "@executable_path" ./sd-cli || true
+          find "$SD_DIR" -maxdepth 2 -type f \( -name "*.dylib" -o -name "*.metallib" \) -exec cp -P {} . \;
 
       - name: Package AM-Studio with PyInstaller
         run: |
+          DYLIB_ARGS=""
+          for f in *.dylib *.metallib; do
+            [ -e "$f" ] && DYLIB_ARGS="$DYLIB_ARGS --add-binary $f:."
+          done
           pyinstaller --noconfirm --windowed --onedir --name "AM-Studio" \
             --add-data "i18n.py:." \
             --add-data "presets.py:." \
             --add-data "model_manager.py:." \
             --add-binary "sd-cli:." \
+            $DYLIB_ARGS \
             am_studio.py
+          for f in *.dylib *.metallib; do
+            [ -e "$f" ] && cp -P "$f" "dist/AM-Studio.app/Contents/Frameworks/"
+          done
 
       - name: Create ZIP archive
         run: |

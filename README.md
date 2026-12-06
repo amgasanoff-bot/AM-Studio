@@ -1,4 +1,4 @@
-# AM-Studio (v0.8.1)
+# AM-Studio (v0.8.2)
 
 **English** | **[Русский](README.ru.md)**
 
@@ -10,7 +10,7 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 
 ### Key Features
 
-- **Batch Folder Processing (`📂 Batch…`), TIFF Support & UX Polish (v0.8.1):** Load an entire folder of images into a center thumbnail grid with per-image aspect ratio auto-detection, live per-item progress (`⏳` / `✓`), one-click `Clear all` outputs, adaptive theme checkboxes, and automatic cleanup of intermediate `1x` files when auto-upscale `2x` is enabled.
+- **Batch Folder Processing (`📂 Batch…`), TIFF Support & UX Polish (v0.8.2):** Load an entire folder of images into a center thumbnail grid with per-image aspect ratio auto-detection, live per-item progress (`⏳` / `✓`), one-click `Clear all` outputs, adaptive theme checkboxes, and automatic cleanup of intermediate `1x` files when auto-upscale `2x` is enabled.
 - **Copy to Clipboard (`📋` / `Ctrl+C`), Auto-Upscale 2x & Live Language Switch** — copy results in one click, optionally auto-upscale after generation, and switch EN/RU without losing your current image or Before/After slider
 - **Text-to-Image & Image-to-Image Editing / Restoration:** Ready-to-use presets for restoring and colorizing vintage family photos, removing scratches/creases, upscaling, and creative generation.
 - **Custom User Presets (`presets.json`):** Save your own prompt and parameter combinations with **+ Save preset** and manage them anytime from the Presets dropdown.
@@ -25,16 +25,16 @@ Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full
 
 Download the latest release for your OS from the **[Releases](../../releases)** page:
 
-- **Windows (10–11):** Run `AM-Studio-v0.8.1-Setup.exe` (installer) or extract `AM-Studio-v0.8.1-win64-vulkan.zip` (portable).
+- **Windows (10–11):** Run `AM-Studio-v0.8.2-Setup.exe` (installer) or extract `AM-Studio-v0.8.2-win64-vulkan.zip` (portable).
 - **Linux (Ubuntu / Debian / Mint):**
   ```bash
-  sudo apt install ./am-studio_0.8.1_amd64.deb
+  sudo apt install ./am-studio_0.8.2_amd64.deb
   ```
 - **Linux (Fedora / Alt Linux / openSUSE / RED OS):**
   ```bash
-  sudo dnf install ./am-studio-0.8.1-1.x86_64.rpm
+  sudo dnf install ./am-studio-0.8.2-1.x86_64.rpm
   ```
-- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.8.1-macos-arm64-metal.zip` and launch `AM-Studio.app`.
+- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.8.2-macos-arm64-metal.zip` and launch `AM-Studio.app`.
 
 ### License
 
