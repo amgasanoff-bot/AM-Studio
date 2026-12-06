@@ -36,10 +36,17 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.8.1"
 
 import json
 import urllib.request
+import ssl
+try:
+    import certifi
+    _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+except Exception:
+    _SSL_CTX = ssl._create_unverified_context()
+
 import threading
 
 HOME = os.path.expanduser("~")
@@ -2189,7 +2196,7 @@ class MainWindow(QtWidgets.QMainWindow):
         def _worker():
             try:
                 req = urllib.request.Request(gh_api, headers={"User-Agent": f"AM-Studio/{APP_VERSION}", "Accept": "application/vnd.github+json"})
-                info = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "replace"))
+                info = json.loads(urllib.request.urlopen(req, timeout=10, context=_SSL_CTX).read().decode("utf-8", "replace"))
                 bridge.finished.emit(info, None)
             except Exception as exc:
                 bridge.finished.emit(None, str(exc))

@@ -2,6 +2,13 @@ from i18n import tr, get_lang
 import os
 import time
 import urllib.request
+import ssl
+try:
+    import certifi
+    _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+except Exception:
+    _SSL_CTX = ssl._create_unverified_context()
+
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt
 
@@ -157,7 +164,7 @@ class ModelDownloadWorker(QtCore.QThread):
             part = dest + ".part"
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/0.2.0"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
+                with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done = 0
                     t0 = time.time()
