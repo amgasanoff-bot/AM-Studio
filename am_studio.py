@@ -25,6 +25,7 @@ import sys
 import re
 import datetime
 import shutil
+import subprocess
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QProcess
@@ -1452,6 +1453,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._auto_up_remove_src = self.out_path
                 QtCore.QTimer.singleShot(120, lambda: self.upscale_current_image(2))
         else:
+            if exit_status == QProcess.ExitStatus.NormalExit:
+                self.progress.setValue(0)
+                self.progress.setFormat("Ошибка сохранения" if get_lang() == "ru" else "Output missing")
+                self._append_log("!! Процесс завершился без создания выходного файла.")
             self._cleanup_temp_inputs()
             self._append_log(f"· Завершено (код {code}).")
             self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
@@ -1750,7 +1755,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.out_path = os.path.join(self._batch_dst_dir, f"{base}_{getattr(self, '_batch_uid', 'b')}_am.png")
         self._pending_hist = {
             "out_path": self.out_path, "mode": "edit", "model": os.path.basename(model),
-            "prompt": prompt, "w": W, "h": H, "steps": steps, "cfg": cfg,
+            "prompt": prompt, "width": W, "height": H, "steps": steps, "cfg": cfg,
             "seed": -1, "strength": strength, "input_path": src_file,
         }
         edit_input = self._prepare_edit_input(src_file, max(W, H, 1536))
@@ -2136,7 +2141,7 @@ class MainWindow(QtWidgets.QMainWindow):
         is_user = 0 <= idx < len(all_p) and bool(all_p[idx].get("_user"))
         if hasattr(self, "btn_del_preset"):
             self.btn_del_preset.setVisible(is_user)
-        if idx <= 0 or idx >= len(all_p):
+        if idx < 0 or idx >= len(all_p):
             return
         pr = all_p[idx]
         if pr.get("prompt"):
@@ -2316,15 +2321,6 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>Strength (Edit mode):</b> <b>0.1–1.0</b>. Use <b>0.3–0.5</b> to preserve original faces and fine details; <b>0.7–0.85</b> for stronger creative changes.</li>"
             "<li><b>Seed & 📌:</b> random noise seed controlling composition. Click <b>📌</b> to lock a good composition while tweaking the prompt.</li>"
             "<li><b>Save VRAM / Auto-upscale 2x:</b> offloads text encoders to system RAM on 4–6 GB GPUs and automatically upscales outputs 2x via ESRGAN.</li>"
-            "</ul>"
-        ) if is_ru else (
-            f"<h3>AM-Studio {APP_VERSION}</h3>"
-            "<p>Native studio for local image generation and photo restoration powered by <b>stable-diffusion.cpp (Vulkan / Metal)</b>.</p>"
-            "<ul>"
-            "<li><b>1. Models:</b> click <i>«Download models…»</i>. Use <b>FLUX.2 Klein 4B</b> or <b>SDXL-Turbo</b> for 6–8 GB VRAM; <b>Fibo 2.0 Edit Turbo</b> for photo restoration.</li>"
-            "<li><b>2. Parameters:</b> use <b>Steps = 4–6</b>, <b>CFG = 1.0</b> for Turbo/FLUX. Click <b>📌</b> to lock the last <b>Seed</b>.</li>"
-            "<li><b>3. Editing:</b> drop any photo or click <i>«✏️ Edit this photo»</i> to compare results with the <b>◫ Before / After</b> slider.</li>"
-            "<li><b>4. Settings:</b> change models folder or check for updates via the <b>⚙</b> button at the top.</li>"
             "</ul>"
         )
         lbl = QtWidgets.QLabel(guide)
@@ -2645,7 +2641,6 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
 
 
 def main() -> int:
-    pass
     app = QtWidgets.QApplication(sys.argv)
     os.makedirs(AM_DIR, exist_ok=True)
     for fn in os.listdir(AM_DIR):
