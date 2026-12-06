@@ -61,8 +61,9 @@ jobs:
             $DYLIB_ARGS \
             am_studio.py
           for f in *.dylib *.metallib; do
-            [ -e "$f" ] && cp -P "$f" "dist/AM-Studio.app/Contents/Frameworks/"
+            [ -e "$f" ] && cp -P "$f" "dist/AM-Studio.app/Contents/Frameworks/" || true
           done
+          codesign --force --deep --sign - "dist/AM-Studio.app" || true
 
       - name: Create ZIP archive
         run: |
