@@ -45,7 +45,7 @@ try:
     import certifi
     _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
 except Exception:
-    _SSL_CTX = ssl._create_unverified_context()
+    _SSL_CTX = ssl.create_default_context()
 
 import threading
 
@@ -1217,8 +1217,14 @@ class MainWindow(QtWidgets.QMainWindow):
             except Exception:
                 pass
             if old.state() != QProcess.ProcessState.NotRunning:
+                if sys.platform == "win32" and old.processId() > 0:
+                    try:
+                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(old.processId())],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+                    except Exception:
+                        pass
                 old.kill()
-                old.waitForFinished(1500)
+                old.waitForFinished(2000)
             old.deleteLater()
             self.process = None
 
@@ -1303,9 +1309,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self._batch_active = False
         self._batch_queue = []
         self._cleanup_temp_inputs()
-        if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.kill()
+        proc = getattr(self, "process", None)
+        if proc is not None and proc.state() != QProcess.ProcessState.NotRunning:
+            if sys.platform == "win32" and proc.processId() > 0:
+                try:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.processId())],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+                except Exception:
+                    pass
+            proc.kill()
             self._append_log("— Процесс остановлен пользователем.")
+        self._reset_buttons()
 
     # -------------------------------------------------------------- process --
     def _read_output(self) -> None:
@@ -1378,6 +1392,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reset_buttons()
 
     def _on_finished(self, code, exit_status) -> None:
+        if self.sender() is not None and self.sender() is not getattr(self, "process", None):
+            return
         self.progress.setRange(0, 100)
         self.progress.setValue(100 if exit_status == QProcess.ExitStatus.NormalExit else 0)
         self.progress.setFormat(("Готово (100%)" if get_lang() == "ru" else "Done (100%)") if exit_status == QProcess.ExitStatus.NormalExit else ("Остановлено" if get_lang() == "ru" else "Stopped"))
@@ -1766,6 +1782,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_sd_process(args)
 
     def _start_sd_process(self, args: list) -> None:
+        if not getattr(self, "sd_cli", None) or not os.path.isfile(self.sd_cli):
+            self._batch_active = False
+            self._batch_queue = []
+            self._reset_buttons()
+            self._append_log("[Error] sd-cli не найден.")
+            return
         self._cleanup_process()
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -2625,6 +2647,22 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
 def main() -> int:
     pass
     app = QtWidgets.QApplication(sys.argv)
+    os.makedirs(AM_DIR, exist_ok=True)
+    for fn in os.listdir(AM_DIR):
+        if fn.startswith(".tmp_in_"):
+            try:
+                os.remove(os.path.join(AM_DIR, fn))
+            except OSError:
+                pass
+    def _excepthook(exc_type, exc_val, exc_tb):
+        try:
+            with open(os.path.join(AM_DIR, "crash.log"), "a", encoding="utf-8") as lf:
+                import traceback
+                lf.write("".join(traceback.format_exception(exc_type, exc_val, exc_tb)) + "\n")
+        except Exception:
+            pass
+        sys.__excepthook__(exc_type, exc_val, exc_tb)
+    sys.excepthook = _excepthook
     app.setDesktopFileName("am-studio")
     if os.path.isfile("/usr/share/icons/hicolor/scalable/apps/am-studio.svg"):
         app.setWindowIcon(QtGui.QIcon("/usr/share/icons/hicolor/scalable/apps/am-studio.svg"))
