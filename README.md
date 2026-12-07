@@ -1,41 +1,65 @@
-# AM-Studio (v0.8.2)
+**[English](README.md) | [Русский](README.ru.md)**
 
-**English** | **[Русский](README.ru.md)**
+# AM-Studio (`v0.3.0-alpha`)
 
-**AM-Studio** is a lightweight, native cross-platform desktop GUI (**Windows 10–11**, **Linux**, and **macOS Apple Silicon**) for local AI image generation and old photo restoration powered by **Vulkan / Apple Metal** — with zero PyTorch/CUDA bloat or manual C++ compilation required.
+![Platform](https://shields.io)
+![Backend](https://shields.io)
+![UI](https://shields.io)
+![License](https://shields.io)
 
-Pre-built releases bundle the `stable-diffusion.cpp` (`sd-cli`) binary with full GPU acceleration for **AMD Radeon, NVIDIA, Intel GPUs, and Apple M1–M5**, plus GGUF quantized models (`Fibo 2.0`, `FLUX.2 Klein 4B/9B`, `FLUX.1`, `SD3`, `SDXL`).
+**AM-Studio** is a lightweight native Linux desktop GUI (Debian / Ubuntu / Kubuntu) for local image generation and photo editing/restoration powered by **Vulkan** — with zero PyTorch/CUDA bloat or manual C++ compilation required.
 
-![AM-Studio Screenshot](screenshot.png)
+The `.deb` package bundles a pre-compiled `stable-diffusion.cpp` Vulkan binary (`sd-cli`) with full support for AMD Radeon, NVIDIA, and Intel GPUs as well as GGUF quantized models.
 
-### Key Features
+---
 
-- **Batch Folder Processing (`📂 Batch…`), TIFF Support & UX Polish (v0.8.2):** Load an entire folder of images into a center thumbnail grid with per-image aspect ratio auto-detection, live per-item progress (`⏳` / `✓`), one-click `Clear all` outputs, adaptive theme checkboxes, and automatic cleanup of intermediate `1x` files when auto-upscale `2x` is enabled.
-- **Copy to Clipboard (`📋` / `Ctrl+C`), Auto-Upscale 2x & Live Language Switch** — copy results in one click, optionally auto-upscale after generation, and switch EN/RU without losing your current image or Before/After slider
-- **Text-to-Image & Image-to-Image Editing / Restoration:** Ready-to-use presets for restoring and colorizing vintage family photos, removing scratches/creases, upscaling, and creative generation.
-- **Custom User Presets (`presets.json`):** Save your own prompt and parameter combinations with **+ Save preset** and manage them anytime from the Presets dropdown.
-- **Generation History & One-Click Restore (`history.json`):** Automatically saves model, prompt, resolution, Steps, CFG, Strength, and Seed for every output — click any item in the gallery to inspect and restore all settings with **↺ Restore settings**.
-- **Interactive Before / After Split Slider (`◫`):** Drag the split handle directly over the preview canvas to compare original and restored/edited photos in real time.
-- **Native 2x / 4x AI Upscaler (`2x` / `4x`):** Tiled ESRGAN upscaling (`Sber Real-ESRGAN x4`, `Real-ESRGAN x4+`, `4x-UltraSharp`) running natively on Vulkan / Metal with instant **Before / After** split comparison.
-- **Built-in Model Manager:** One-click download of GGUF models, ESRGAN upscalers, VAE, text encoders (`CLIP`, `T5`, `Qwen3`), and VRAM recommendations.
-- **3 Interface Themes (Dark, Neutral Graphite Gray & Light) + Custom Storage Path:** Switch themes on the fly, store heavy models on any drive, and check for GitHub updates directly from Settings (`⚙`).
-- **Large Photo Stability:** Built-in `--vae-tiling` and automatic downscaling of oversized edit inputs (`>1536 px`) prevent VRAM timeouts (`ErrorDeviceLost`).
+## Key Features (`v0.3.0-alpha`)
 
-### Installation
+* **Built-in Model Manager (1-Click Download):**
+  * Download ready-to-use quantized builds right inside the app (`Fibo 2.0 Edit Turbo Q4_K_M / Q8_0`, `FLUX.1-schnell Q4_K_S`, `SDXL-Turbo 1.0`) along with all required encoders (`Qwen3-VL-4B`, `CLIP-L`, `T5-XXL`) and `VAE` files (`flux2-vae`, `ae.safetensors`).
+  * Displays installed status (`● INSTALLED`), real-time download speed, and safe model removal to free disk space.
+* **Text-to-Image & Photo Editing / Restoration:**
+  * Supports both **Text to Image** (`txt2img`) and **Edit Photo** (`img2img` / instruction-based reference editing via `--ref-image`).
+  * Includes **6 built-in editing presets** (B&W photo restoration & colorization, denoising & sharpening, studio portrait background blur, natural retouch, 35mm film color grading, background cleanup).
+* **Smart Auto-Configuration:**
+  * Automatically selects matching `VAE`, `CLIP-L`, `LLM`, and `LLM Vision` components when switching base models.
+  * Automatically hides irrelevant controls (e.g., `Strength` slider is shown only for `SDXL` and hidden for `Fibo 2.0` / `FLUX`).
+* **Bilingual UI (`EN` / `RU`):**
+  * Automatically detects your Linux system locale on first launch and provides a one-click `EN / RU` toggle in the header.
+* **Local Output Gallery & Preview:**
+  * Built-in output strip (`~/AM-Studio/outputs`), full-resolution preview, drag-and-drop image loading, and quick export.
 
-Download the latest release for your OS from the **[Releases](../../releases)** page:
+---
 
-- **Windows (10–11):** Run `AM-Studio-v0.8.2-Setup.exe` (installer) or extract `AM-Studio-v0.8.2-win64-vulkan.zip` (portable).
-- **Linux (Ubuntu / Debian / Mint):**
-  ```bash
-  sudo apt install ./am-studio_0.8.2_amd64.deb
-  ```
-- **Linux (Fedora / Alt Linux / openSUSE / RED OS):**
-  ```bash
-  sudo dnf install ./am-studio-0.8.2-1.x86_64.rpm
-  ```
-- **macOS (Apple Silicon M1–M5, Metal):** Extract `AM-Studio-v0.8.2-macos-arm64-metal.zip` and launch `AM-Studio.app`.
+## Quick Installation (Debian / Ubuntu / Kubuntu)
 
-### License
+1. Download **`am-studio_0.3.0-alpha_amd64.deb`** from the [Releases](../../releases) page.
+2. Install the package (dependencies `python3-pyqt6` and `libvulkan1` are resolved automatically):
 
-MIT License
+```bash
+sudo apt install ./am-studio_0.3.0-alpha_amd64.deb
+```
+
+3. Launch **AM-Studio** from your desktop application menu or via terminal:
+
+```bash
+am-studio
+```
+
+---
+
+## Recommended Model Settings
+
+| Model | Mode | Steps | CFG Scale | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **Fibo 2.0 Edit Turbo (`Q4_K_M` / `Q8_0`)** | Edit Photo / Text | `4–6` | `1.0` | Best for instruction-based photo restoration & editing |
+| **FLUX.1-schnell (`Q4_K_S`)** | Text to Image | `4` | `1.0` | High photorealistic detail |
+| **SDXL-Turbo 1.0 (`fp16`)** | Text / `img2img` | `4` | `1.0–1.5` | Ultra-fast generation, supports negative prompts |
+
+---
+
+## System Requirements
+
+* **OS:** Ubuntu 24.04 / 25.04 / 26.04, Kubuntu, Debian 12+ (`amd64`)
+* **GPU:** Any GPU / iGPU with **Vulkan** support (tested on AMD Radeon 890M RDNA 3.5)
+* **RAM / VRAM:** 16 GB minimum (24–32 GB recommended for `Q8_0` builds)

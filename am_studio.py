@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.5.0
+AM-Studio  v0.8.3
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.8.2"
+APP_VERSION = "0.8.3"
 
 import json
 import urllib.request
@@ -86,6 +86,16 @@ def _save_theme(theme: str) -> None:
     CURRENT_THEME = theme
     try:
         _write_config({"theme": theme})
+    except Exception:
+        pass
+
+def _load_device() -> str:
+    d = str(_read_config().get("device", "auto")).strip().lower()
+    return d if d in ("auto", "cpu") else "auto"
+
+def _save_device(dev: str) -> None:
+    try:
+        _write_config({"device": dev if dev in ("auto", "cpu") else "auto"})
     except Exception:
         pass
 
@@ -239,7 +249,16 @@ class CompareImageView(QtWidgets.QLabel):
         self.split_enabled = False
         self.split_ratio = 0.5
         self._dragging = False
+        self._panning = False
+        self._pan_start = QtCore.QPointF()
+        self._zoom = 1.0
+        self._pan = QtCore.QPointF(0.0, 0.0)
         self.setMouseTracking(True)
+
+    def reset_zoom(self) -> None:
+        self._zoom = 1.0
+        self._pan = QtCore.QPointF(0.0, 0.0)
+        self.update()
 
     def set_compare(self, before, after, enabled: bool) -> None:
         self.before_pixmap = before
@@ -247,12 +266,32 @@ class CompareImageView(QtWidgets.QLabel):
         self.split_enabled = bool(enabled and before and not before.isNull() and after and not after.isNull())
         self.update()
 
+    def _active_pm(self):
+        return self.after_pixmap if (self.after_pixmap and not self.after_pixmap.isNull()) else self.pixmap()
+
     def _image_rect(self) -> QtCore.QRect:
-        pm = self.after_pixmap if (self.after_pixmap and not self.after_pixmap.isNull()) else self.pixmap()
+        pm = self._active_pm()
         if pm is None or pm.isNull():
             return self.rect()
-        sc = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        return QtCore.QRect((self.width() - sc.width()) // 2, (self.height() - sc.height()) // 2, sc.width(), sc.height())
+        base = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        w = max(1, int(round(base.width() * self._zoom)))
+        h = max(1, int(round(base.height() * self._zoom)))
+        cx = (self.width() - w) // 2 + int(round(self._pan.x()))
+        cy = (self.height() - h) // 2 + int(round(self._pan.y()))
+        return QtCore.QRect(cx, cy, w, h)
+
+    def _clamp_pan(self) -> None:
+        if self._zoom <= 1.0:
+            self._pan = QtCore.QPointF(0.0, 0.0)
+            return
+        pm = self._active_pm()
+        if pm is None or pm.isNull():
+            return
+        base = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        mx = max(0.0, (base.width() * self._zoom - self.width()) * 0.5 + 40.0)
+        my = max(0.0, (base.height() * self._zoom - self.height()) * 0.5 + 40.0)
+        self._pan.setX(max(-mx, min(mx, self._pan.x())))
+        self._pan.setY(max(-my, min(my, self._pan.y())))
 
     def _update_ratio(self, x: float) -> None:
         r = self._image_rect()
@@ -260,7 +299,38 @@ class CompareImageView(QtWidgets.QLabel):
             self.split_ratio = max(0.02, min(0.98, (x - r.left()) / r.width()))
             self.update()
 
+    def wheelEvent(self, e) -> None:
+        pm = self._active_pm()
+        if pm is None or pm.isNull() or e.angleDelta().y() == 0:
+            return super().wheelEvent(e)
+        old_z = self._zoom
+        new_z = max(1.0, min(8.0, old_z * (1.2 if e.angleDelta().y() > 0 else 1.0 / 1.2)))
+        if new_z < 1.03:
+            return self.reset_zoom()
+        pos = e.position()
+        c = QtCore.QPointF(self.width() * 0.5, self.height() * 0.5)
+        self._zoom = new_z
+        self._pan = pos - c - (pos - c - self._pan) * (new_z / old_z)
+        self._clamp_pan()
+        self.update()
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self._zoom > 1.0:
+            return self.reset_zoom()
+        super().mouseDoubleClickEvent(e)
     def mousePressEvent(self, e) -> None:
+        r = self._image_rect()
+        sx = r.left() + int(r.width() * self.split_ratio)
+        if self.split_enabled and abs(e.position().x() - sx) <= 16 and e.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._update_ratio(e.position().x())
+            self.setCursor(Qt.CursorShape.SplitHCursor)
+            return
+        if self._zoom > 1.0 and e.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton, Qt.MouseButton.RightButton):
+            self._panning = True
+            self._pan_start = e.position() - self._pan
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
         if self.split_enabled and e.button() == Qt.MouseButton.LeftButton:
             self._dragging = True
             self._update_ratio(e.position().x())
@@ -269,49 +339,64 @@ class CompareImageView(QtWidgets.QLabel):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e) -> None:
-        if self.split_enabled:
-            if self._dragging:
-                self._update_ratio(e.position().x())
-                return
-            r = self._image_rect()
-            sx = r.left() + int(r.width() * self.split_ratio)
-            self.setCursor(Qt.CursorShape.SplitHCursor if abs(e.position().x() - sx) <= 14 else Qt.CursorShape.ArrowCursor)
+        if self._dragging:
+            return self._update_ratio(e.position().x())
+        if self._panning:
+            self._pan = e.position() - self._pan_start
+            self._clamp_pan()
+            return self.update()
+        r = self._image_rect()
+        sx = r.left() + int(r.width() * self.split_ratio)
+        if self.split_enabled and abs(e.position().x() - sx) <= 16:
+            self.setCursor(Qt.CursorShape.SplitHCursor)
+        elif self._zoom > 1.0:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:
-        if self._dragging and e.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            self.setCursor(Qt.CursorShape.ArrowCursor)
+        if self._dragging or self._panning:
+            self._dragging = self._panning = False
+            self.setCursor(Qt.CursorShape.OpenHandCursor if self._zoom > 1.0 else Qt.CursorShape.ArrowCursor)
             return
         super().mouseReleaseEvent(e)
 
     def paintEvent(self, e) -> None:
-        if not self.split_enabled or not self.before_pixmap or not self.after_pixmap:
-            super().paintEvent(e)
-            return
+        pm = self._active_pm()
+        if pm is None or pm.isNull() or (not self.split_enabled and self._zoom <= 1.0):
+            return super().paintEvent(e)
         pt = QtGui.QPainter(self)
         pt.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         r = self._image_rect()
         if r.width() <= 0 or r.height() <= 0:
-            pt.end()
-            return
-        ck = (r.width(), r.height(), self.before_pixmap.cacheKey(), self.after_pixmap.cacheKey())
-        if getattr(self, "_cmp_cache_key", None) != ck:
-            self._cmp_b_sc = self.before_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            self._cmp_a_sc = self.after_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            self._cmp_cache_key = ck
-        b_sc, a_sc = self._cmp_b_sc, self._cmp_a_sc
-        sw = int(r.width() * self.split_ratio)
-        sx = r.left() + sw
-        pt.drawPixmap(r.topLeft(), a_sc)
-        if sw > 0:
-            pt.drawPixmap(QtCore.QRect(r.left(), r.top(), sw, r.height()), b_sc, QtCore.QRect(0, 0, sw, r.height()))
-        pt.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 230), 2))
-        pt.drawLine(sx, r.top(), sx, r.bottom())
-        cy = r.top() + r.height() // 2
-        pt.setBrush(QtGui.QColor(24, 26, 31, 220))
-        pt.drawEllipse(QtCore.QPoint(sx, cy), 15, 15)
-        pt.drawText(QtCore.QRect(sx - 15, cy - 15, 30, 30), Qt.AlignmentFlag.AlignCenter, "◀▶")
+            return pt.end()
+        if not self.split_enabled:
+            pt.drawPixmap(r, pm)
+        else:
+            ck = (r.width(), r.height(), self.before_pixmap.cacheKey(), self.after_pixmap.cacheKey())
+            if getattr(self, "_cmp_cache_key", None) != ck:
+                self._cmp_b_sc = self.before_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                self._cmp_a_sc = self.after_pixmap.scaled(r.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                self._cmp_cache_key = ck
+            sw = int(r.width() * self.split_ratio)
+            sx = r.left() + sw
+            pt.drawPixmap(r.topLeft(), self._cmp_a_sc)
+            if sw > 0:
+                pt.drawPixmap(QtCore.QRect(r.left(), r.top(), sw, r.height()), self._cmp_b_sc, QtCore.QRect(0, 0, sw, r.height()))
+            pt.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 230), 2))
+            pt.drawLine(sx, r.top(), sx, r.bottom())
+            cy = max(r.top() + 18, min(r.bottom() - 18, self.height() // 2))
+            pt.setBrush(QtGui.QColor(24, 26, 31, 220))
+            pt.drawEllipse(QtCore.QPoint(sx, cy), 15, 15)
+            pt.drawText(QtCore.QRect(sx - 15, cy - 15, 30, 30), Qt.AlignmentFlag.AlignCenter, "◀▶")
+        if self._zoom > 1.0:
+            badge = QtCore.QRect(12, 12, 64, 24)
+            pt.setPen(Qt.PenStyle.NoPen)
+            pt.setBrush(QtGui.QColor(20, 22, 27, 200))
+            pt.drawRoundedRect(badge, 6, 6)
+            pt.setPen(QtGui.QColor(255, 255, 255, 235))
+            pt.drawText(badge, Qt.AlignmentFlag.AlignCenter, f"{self._zoom:.1f}x")
         pt.end()
 
 
@@ -379,11 +464,6 @@ class MainWindow(QtWidgets.QMainWindow):
             pick(self.vae_combo, "flux2")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
             pick(self.llmvision_combo, "mmproj")
-        elif "flux1" in model_name:
-            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo): cb.setCurrentIndex(0)
-            pick(self.vae_combo, "ae.safetensors")
-            pick(self.clip_combo, "clip_l")
-            pick(self.llm_combo, "t5xxl")
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
@@ -470,11 +550,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lang_btn.setFixedSize(48, 28)
         self.lang_btn.setStyleSheet("padding: 0px; font-weight: bold;")
         self.lang_btn.setToolTip("Switch language / Сменить язык (RU/EN)")
-        settings_btn = self._btn("⚙", self.show_settings)
+        settings_btn = self._btn("⚙", lambda: self.show_settings(0))
         settings_btn.setFixedSize(30, 28)
         settings_btn.setStyleSheet("padding: 0px; font-size: 14px;")
         settings_btn.setToolTip("Настройки / Settings")
-        help_btn = self._btn("?", self.show_about)
+        help_btn = self._btn("?", lambda: self.show_settings(3))
         help_btn.setFixedSize(30, 28)
         help_btn.setStyleSheet("padding: 0px; font-weight: bold;")
         help_btn.setToolTip("Справка / Help")
@@ -587,7 +667,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_del_preset.setStyleSheet("padding:0px; font-size:13px;")
         self.btn_del_preset.setToolTip("Удалить пользовательский пресет" if get_lang() == "ru" else "Delete custom preset")
         self.btn_del_preset.setVisible(False)
+        self.btn_edit_presets = self._btn("✎", lambda: self.show_settings(2))
+        self.btn_edit_presets.setFixedSize(30, 30)
+        self.btn_edit_presets.setStyleSheet("padding:0px; font-size:14px;")
+        self.btn_edit_presets.setToolTip("Редактор пресетов" if get_lang() == "ru" else "Manage presets")
         pr_row.addWidget(self.preset_combo, 1)
+        pr_row.addWidget(self.btn_edit_presets)
         pr_row.addWidget(self.btn_del_preset)
         v.addLayout(pr_row)
         self._reload_presets_combo()
@@ -860,8 +945,6 @@ class MainWindow(QtWidgets.QMainWindow):
                               self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn))
         return w
 
-        return scroll
-
     def _build_right_panel(self) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
@@ -909,9 +992,6 @@ class MainWindow(QtWidgets.QMainWindow):
         hv.addWidget(self.btn_restore_hist)
         v.addWidget(self.hist_box)
 
-        wrap = QtWidgets.QWidget()
-        wrap.setMaximumWidth(150)
-        wrap.setMinimumWidth(120)
         return w
 
     # ---------------------------------------------------------------- helpers
@@ -979,7 +1059,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_clear_photo"):
             self.btn_clear_photo.setVisible(False)
         self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
-        if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Как у фото:", "Original:")):
+        if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("По пропорциям фото:", "Original:")):
             self.res_combo.removeItem(0)
             self.res_combo.setCurrentIndex(0)
 
@@ -1087,8 +1167,8 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 th = max_side
                 tw = max(256, int(round((orig_w / orig_h) * max_side / 64.0)) * 64)
-            label = f"Как у фото: {tw}x{th} (Original)" if get_lang() == "ru" else f"Original: {tw}x{th}"
-            if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Как у фото:", "Original:")):
+            label = f"Авто: {tw}x{th} (по фото)" if get_lang() == "ru" else f"Original: {tw}x{th}"
+            if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("По пропорциям фото:", "Original:")):
                 self.res_combo.setItemText(0, label)
                 self.res_combo.setItemData(0, (tw, th))
             else:
@@ -1195,6 +1275,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.readyRead.connect(self._read_output)
         self.process.finished.connect(self._on_finished)
         self.process.errorOccurred.connect(self._on_error)
+        if _load_device() == "cpu":
+            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
+            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
         self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
         self.process.start(self.sd_cli, args)
         if not self.process.waitForStarted(5000):
@@ -1459,6 +1542,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._append_log("!! Процесс завершился без создания выходного файла.")
             self._cleanup_temp_inputs()
             self._append_log(f"· Завершено (код {code}).")
+            if getattr(self, "_batch_active", False):
+                done = getattr(self, "_batch_done", 0)
+                if hasattr(self, "batch_grid") and 0 <= done - 1 < self.batch_grid.count():
+                    bad_it = self.batch_grid.item(done - 1)
+                    bad_it.setText("✗ " + os.path.basename(bad_it.toolTip()))
+                    bad_it.setForeground(QtGui.QColor("#f87171"))
+                self._batch_failed = getattr(self, "_batch_failed", 0) + 1
+                QtCore.QTimer.singleShot(150, self._run_next_batch_item)
+                return
             self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
 
     def _reset_buttons(self) -> None:
@@ -1503,7 +1595,11 @@ class MainWindow(QtWidgets.QMainWindow):
             "cfg": self.cfg_slider.value(),
             "strength": self.strength_slider.value(),
             "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
-            "seed_locked": bool(getattr(self, "lock_seed_btn", None) and self.lock_seed_btn.isChecked()),
+            "last_seed": getattr(self, "last_seed", None),
+            "vae": self.vae_combo.currentData(),
+            "clip": self.clip_combo.currentData(),
+            "llm": self.llm_combo.currentData(),
+            "llmvision": self.llmvision_combo.currentData(),
             "auto_upscale": bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()),
         }
 
@@ -1533,15 +1629,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.strength_slider.setValue(st.get("strength", 6))
         if hasattr(self, "seed_spin"):
             self.seed_spin.setValue(st.get("seed", -1))
-        if hasattr(self, "lock_seed_btn"):
-            self.lock_seed_btn.setChecked(bool(st.get("seed_locked", False)))
+        if st.get("last_seed") is not None:
+            self.last_seed = st["last_seed"]
+            if hasattr(self, "btn_seed_last"):
+                self.btn_seed_last.setEnabled(True)
+        for key, attr in (("vae", "vae_combo"), ("clip", "clip_combo"), ("llm", "llm_combo"), ("llmvision", "llmvision_combo")):
+            if st.get(key) and hasattr(self, attr):
+                cb = getattr(self, attr)
+                cidx = cb.findData(st[key])
+                if cidx >= 0:
+                    cb.setCurrentIndex(cidx)
         if hasattr(self, "auto_upscale_chk"):
             self.auto_upscale_chk.setChecked(bool(st.get("auto_upscale", False)))
+        self.set_mode(bool(st.get("edit_mode")))
         in_p = st.get("input_image_path")
         if in_p and os.path.isfile(in_p):
-            self.input_image_path = in_p
-            if hasattr(self, "input_lbl"):
-                self.input_lbl.setText(f"{tr('selected')}: {os.path.basename(in_p)}")
+            self._set_input_image(in_p)
         cur_p = st.get("current_image_path")
         if cur_p and os.path.isfile(cur_p):
             self.display_image(cur_p)
@@ -1799,6 +1902,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.readyRead.connect(self._read_output)
         self.process.finished.connect(self._on_finished)
         self.process.errorOccurred.connect(self._on_error)
+        if _load_device() == "cpu":
+            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
+            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
         self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
         self.process.start(self.sd_cli, args)
 
@@ -1853,6 +1959,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.readyRead.connect(self._read_output)
         self.process.finished.connect(self._on_finished)
         self.process.errorOccurred.connect(self._on_error)
+        if _load_device() == "cpu":
+            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
+            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
         self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
         self.process.start(self.sd_cli, args)
 
@@ -1872,6 +1981,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.current_pixmap = pix
         self.current_image_path = path
+        self.image_view.reset_zoom()
         self.image_view.setText("")
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(True)
@@ -2031,12 +2141,378 @@ class MainWindow(QtWidgets.QMainWindow):
             self.gallery.addItem(item)
 
     def open_model_manager(self) -> None:
-        d = ModelManagerDialog(self, MODELS_DIR, COMPONENTS_DIR)
-        d.exec()
+        self.show_settings(1)
+
+    def show_about(self) -> None:
+        self.show_settings(3)
+
+    def show_settings(self, initial_tab: int = 0) -> None:
+        is_ru = get_lang() == "ru"
+        class _SafeSettingsDialog(QtWidgets.QDialog):
+            def __init__(self, parent=None):
+                super().__init__(parent)
+                self._mm_ref = None
+            def closeEvent(self, ev):
+                if self._mm_ref is not None and self._mm_ref.is_downloading():
+                    QtWidgets.QMessageBox.information(self, APP_NAME, tr("mm_busy_close"))
+                    ev.ignore()
+                    return
+                super().closeEvent(ev)
+        dlg = _SafeSettingsDialog(self)
+        dlg.setWindowTitle("Центр управления — AM-Studio" if is_ru else "Control Center — AM-Studio")
+        dlg.setMinimumSize(700, 560)
+        main_lay = QtWidgets.QVBoxLayout(dlg)
+        main_lay.setContentsMargins(12, 12, 12, 12)
+        main_lay.setSpacing(10)
+
+        tabs = QtWidgets.QTabWidget()
+        main_lay.addWidget(tabs, 1)
+
+        # ---------------- TAB 0: ОСНОВНЫЕ ----------------
+        tab_gen = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(tab_gen)
+        lay.setContentsMargins(10, 12, 10, 10)
+        lay.setSpacing(10)
+
+        th_box = QtWidgets.QGroupBox("Тема оформления" if is_ru else "Appearance theme")
+        th_lay = QtWidgets.QHBoxLayout(th_box)
+        b_dark = self._btn("🌙 Тёмная" if is_ru else "🌙 Dark")
+        b_gray = self._btn("◐ Серая" if is_ru else "◐ Gray")
+        b_light = self._btn("☀️ Светлая" if is_ru else "☀️ Light")
+        for b, mode in ((b_dark, "dark"), (b_gray, "gray"), (b_light, "light")):
+            b.setCheckable(True)
+            b.setChecked(CURRENT_THEME == mode)
+        def _switch_th(mode: str):
+            _save_theme(mode)
+            b_dark.setChecked(mode == "dark")
+            b_gray.setChecked(mode == "gray")
+            b_light.setChecked(mode == "light")
+            app = QtWidgets.QApplication.instance()
+            if app is not None:
+                apply_style(app, mode)
+        b_dark.clicked.connect(lambda: _switch_th("dark"))
+        b_gray.clicked.connect(lambda: _switch_th("gray"))
+        b_light.clicked.connect(lambda: _switch_th("light"))
+        th_lay.addWidget(b_dark)
+        th_lay.addWidget(b_gray)
+        th_lay.addWidget(b_light)
+        lay.addWidget(th_box)
+
+        lang_box = QtWidgets.QGroupBox("Язык интерфейса" if is_ru else "Interface language")
+        lang_lay = QtWidgets.QHBoxLayout(lang_box)
+        b_ru = self._btn("🇷🇺 Русский")
+        b_en = self._btn("🇬🇧 English")
+        b_ru.setCheckable(True); b_en.setCheckable(True)
+        b_ru.setChecked(is_ru); b_en.setChecked(not is_ru)
+        b_ru.clicked.connect(lambda: self._switch_language_live("ru", dlg))
+        b_en.clicked.connect(lambda: self._switch_language_live("en", dlg))
+        lang_lay.addWidget(b_ru); lang_lay.addWidget(b_en)
+        lay.addWidget(lang_box)
+
+        gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
+        gl = QtWidgets.QVBoxLayout(gb)
+        pl = QtWidgets.QLabel(MODELS_DIR)
+        pl.setWordWrap(True)
+        pl.setStyleSheet("color: #9ecbff; font-family: monospace;")
+        gl.addWidget(pl)
+        def _apply_dir_change(new_d: str):
+            self._set_models_dir(new_d, pl)
+            mm.models_dir = MODELS_DIR
+            mm.comp_dir = COMPONENTS_DIR
+            mm._fill()
+        b_chg = self._btn("📂 Изменить папку…" if is_ru else "📂 Change folder…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and _apply_dir_change(d))
+        b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: _apply_dir_change(DEFAULT_MODELS_DIR))
+        gl.addWidget(self._row(b_chg, b_rst))
+        lay.addWidget(gb)
+
+        dev_box = QtWidgets.QGroupBox("Устройство вычислений" if is_ru else "Compute device")
+        dev_lay = QtWidgets.QHBoxLayout(dev_box)
+        b_gpu = self._btn("⚡ Авто (GPU)" if is_ru else "⚡ Auto (GPU)")
+        b_cpu = self._btn("🧠 Процессор (CPU)" if is_ru else "🧠 Processor (CPU)")
+        b_gpu.setCheckable(True); b_cpu.setCheckable(True)
+        cur_dev = _load_device()
+        b_gpu.setChecked(cur_dev == "auto"); b_cpu.setChecked(cur_dev == "cpu")
+        def _switch_dev(mode: str):
+            _save_device(mode)
+            b_gpu.setChecked(mode == "auto"); b_cpu.setChecked(mode == "cpu")
+        b_gpu.clicked.connect(lambda: _switch_dev("auto"))
+        b_cpu.clicked.connect(lambda: _switch_dev("cpu"))
+        dev_lay.addWidget(b_gpu); dev_lay.addWidget(b_cpu)
+        lay.addWidget(dev_box)
+
+        b_upd = self._btn("🔄 Проверить обновления на GitHub" if is_ru else "🔄 Check for updates on GitHub", lambda: self._check_github_updates(dlg))
+        lay.addWidget(b_upd)
+        lay.addStretch(1)
+        tabs.addTab(tab_gen, "⚙ Основные" if is_ru else "⚙ General")
+
+        # ---------------- TAB 1: МОДЕЛИ ----------------
+        mm = ModelManagerDialog(dlg, MODELS_DIR, COMPONENTS_DIR)
+        dlg._mm_ref = mm
+        mm.setWindowFlags(Qt.WindowType.Widget)
+        if hasattr(mm, "btn_close"):
+            mm.btn_close.hide()
+        tabs.addTab(mm, "⬇ Модели" if is_ru else "⬇ Models")
+
+        # ---------------- TAB 2: ПРЕСЕТЫ ----------------
+        tab_pr = QtWidgets.QWidget()
+        pr_lay = QtWidgets.QHBoxLayout(tab_pr)
+        pr_lay.setContentsMargins(10, 12, 10, 10)
+        pr_lay.setSpacing(10)
+
+        left_pr = QtWidgets.QVBoxLayout()
+        pr_list = QtWidgets.QListWidget()
+        pr_list.setMinimumWidth(220)
+        left_pr.addWidget(pr_list, 1)
+        ord_row = QtWidgets.QHBoxLayout()
+        b_pr_new = self._btn("+ Новый" if is_ru else "+ New")
+        b_pr_up = self._btn("↑")
+        b_pr_dn = self._btn("↓")
+        b_pr_del = self._btn("🗑")
+        b_pr_up.setFixedWidth(34); b_pr_dn.setFixedWidth(34); b_pr_del.setFixedWidth(36)
+        ord_row.addWidget(b_pr_new, 1)
+        ord_row.addWidget(b_pr_up)
+        ord_row.addWidget(b_pr_dn)
+        ord_row.addWidget(b_pr_del)
+        left_pr.addLayout(ord_row)
+        pr_lay.addLayout(left_pr, 2)
+
+        right_pr = QtWidgets.QVBoxLayout()
+        right_pr.setSpacing(6)
+        right_pr.addWidget(self._label("Название пресета:" if is_ru else "Preset title:", "groupTitle"))
+        ed_pr_title = QtWidgets.QLineEdit()
+        right_pr.addWidget(ed_pr_title)
+        right_pr.addWidget(self._label("Промпт:" if is_ru else "Prompt:", "groupTitle"))
+        ed_pr_prompt = QtWidgets.QTextEdit()
+        ed_pr_prompt.setAcceptRichText(False)
+        ed_pr_prompt.setMinimumHeight(80)
+        right_pr.addWidget(ed_pr_prompt)
+        right_pr.addWidget(self._label("Негативный промпт:" if is_ru else "Negative prompt:", "groupTitle"))
+        ed_pr_neg = QtWidgets.QLineEdit()
+        right_pr.addWidget(ed_pr_neg)
+
+        sp_row = QtWidgets.QHBoxLayout()
+        sp_steps = QtWidgets.QSpinBox(); sp_steps.setRange(1, 50); sp_steps.setValue(4)
+        sp_cfg = QtWidgets.QDoubleSpinBox(); sp_cfg.setRange(1.0, 15.0); sp_cfg.setSingleStep(0.5); sp_cfg.setValue(1.0)
+        sp_str = QtWidgets.QDoubleSpinBox(); sp_str.setRange(0.1, 1.0); sp_str.setSingleStep(0.05); sp_str.setValue(0.5)
+        sp_row.addWidget(self._label("Steps:")); sp_row.addWidget(sp_steps)
+        sp_row.addWidget(self._label("CFG:")); sp_row.addWidget(sp_cfg)
+        sp_row.addWidget(self._label("Strength:")); sp_row.addWidget(sp_str)
+        right_pr.addLayout(sp_row)
+
+        pr_hint = QtWidgets.QLabel("Встроенные пресеты доступны только для просмотра (нажмите «+ Новый» или «Копировать в свои», чтобы отредактировать)." if is_ru else "Built-in presets are read-only (click «+ New» or «Copy to custom» to customize).")
+        pr_hint.setObjectName("hint")
+        pr_hint.setWordWrap(True)
+        right_pr.addWidget(pr_hint)
+
+        act_pr_row = QtWidgets.QHBoxLayout()
+        b_pr_copy = self._btn("📋 Копировать в свои" if is_ru else "📋 Copy to custom")
+        b_pr_save = self._btn("💾 Сохранить изменения" if is_ru else "💾 Save changes")
+        b_pr_save.setObjectName("primaryBtn")
+        act_pr_row.addWidget(b_pr_copy)
+        act_pr_row.addWidget(b_pr_save, 1)
+        right_pr.addLayout(act_pr_row)
+        right_pr.addStretch(1)
+        pr_lay.addLayout(right_pr, 3)
+
+        def _refill_pr_editor(select_u_idx: int = -1):
+            pr_list.blockSignals(True)
+            pr_list.clear()
+            user_items = self._load_user_presets()
+            for idx_u, up in enumerate(user_items):
+                it = QtWidgets.QListWidgetItem("★ " + str(up.get("title", "")))
+                it.setData(Qt.ItemDataRole.UserRole, ("user", idx_u, up))
+                pr_list.addItem(it)
+            sys_titles = get_preset_titles()
+            for idx_s, sp in enumerate(PRESETS):
+                if idx_s == 0:
+                    continue
+                t_s = sys_titles[idx_s] if idx_s < len(sys_titles) else sp.get("title", "")
+                it = QtWidgets.QListWidgetItem("🔒 " + str(t_s))
+                it.setData(Qt.ItemDataRole.UserRole, ("sys", idx_s, sp))
+                pr_list.addItem(it)
+            pr_list.blockSignals(False)
+            if pr_list.count() > 0:
+                target = select_u_idx if 0 <= select_u_idx < len(user_items) else 0
+                pr_list.setCurrentRow(target)
+                _on_pr_sel(pr_list.currentItem(), None)
+
+        def _on_pr_sel(cur, _prev):
+            if not cur:
+                return
+            kind, u_idx, data = cur.data(Qt.ItemDataRole.UserRole)
+            is_u = (kind == "user")
+            ed_pr_title.setText(str(data.get("title", "")))
+            ed_pr_prompt.setPlainText(str(data.get("prompt", "")))
+            ed_pr_neg.setText(str(data.get("neg", "")))
+            sp_steps.setValue(int(data.get("steps", 4)))
+            sp_cfg.setValue(float(data.get("cfg", 1.0)))
+            sp_str.setValue(float(data.get("strength", 0.5)))
+            for w_ed in (ed_pr_title, ed_pr_prompt, ed_pr_neg, sp_steps, sp_cfg, sp_str):
+                w_ed.setEnabled(is_u)
+            b_pr_save.setEnabled(is_u)
+            b_pr_del.setEnabled(is_u)
+            b_pr_up.setEnabled(is_u and u_idx > 0)
+            b_pr_dn.setEnabled(is_u and u_idx < len(self._load_user_presets()) - 1)
+
+        pr_list.currentItemChanged.connect(_on_pr_sel)
+
+        def _pr_create_new(from_current: bool = False):
+            items = self._load_user_presets()
+            base_t = ed_pr_title.text().strip() if from_current else ("Мой пресет" if is_ru else "My preset")
+            new_item = {
+                "title": (base_t + " (копия)" if (from_current and is_ru) else (base_t + " (copy)" if from_current else f"{base_t} #{len(items)+1}")),
+                "prompt": ed_pr_prompt.toPlainText().strip() if from_current else self.prompt_edit.toPlainText().strip(),
+                "neg": ed_pr_neg.text().strip() if from_current else self.neg_prompt_edit.text().strip(),
+                "steps": sp_steps.value() if from_current else self.steps_slider.value(),
+                "cfg": round(sp_cfg.value(), 1) if from_current else round(self.cfg_slider.value() / 10.0, 1),
+                "strength": round(sp_str.value(), 2) if from_current else round(self.strength_slider.value() / 10.0, 2),
+            }
+            items.insert(0, new_item)
+            self._write_user_presets(items)
+            self._reload_presets_combo(select_title=new_item["title"])
+            _refill_pr_editor(0)
+
+        def _pr_save_cur():
+            cur = pr_list.currentItem()
+            if not cur:
+                return
+            kind, u_idx, _ = cur.data(Qt.ItemDataRole.UserRole)
+            t_val = ed_pr_title.text().strip()
+            items = self._load_user_presets()
+            if kind == "user" and t_val and 0 <= u_idx < len(items):
+                items[u_idx] = {
+                    "title": t_val,
+                    "prompt": ed_pr_prompt.toPlainText().strip(),
+                    "neg": ed_pr_neg.text().strip(),
+                    "steps": sp_steps.value(),
+                    "cfg": round(sp_cfg.value(), 1),
+                    "strength": round(sp_str.value(), 2),
+                }
+                self._write_user_presets(items)
+                self._reload_presets_combo(select_title=t_val)
+                _refill_pr_editor(u_idx)
+
+        def _pr_move(delta: int):
+            cur = pr_list.currentItem()
+            if not cur:
+                return
+            kind, u_idx, _ = cur.data(Qt.ItemDataRole.UserRole)
+            items = self._load_user_presets()
+            nxt = u_idx + delta
+            if kind == "user" and 0 <= u_idx < len(items) and 0 <= nxt < len(items):
+                items[u_idx], items[nxt] = items[nxt], items[u_idx]
+                self._write_user_presets(items)
+                self._reload_presets_combo(select_title=items[nxt].get("title"))
+                _refill_pr_editor(nxt)
+
+        def _pr_delete_cur():
+            cur = pr_list.currentItem()
+            if not cur:
+                return
+            kind, u_idx, _ = cur.data(Qt.ItemDataRole.UserRole)
+            items = self._load_user_presets()
+            if kind == "user" and 0 <= u_idx < len(items):
+                items.pop(u_idx)
+                self._write_user_presets(items)
+                self._reload_presets_combo()
+                _refill_pr_editor(max(0, u_idx - 1))
+
+        b_pr_new.clicked.connect(lambda: _pr_create_new(False))
+        b_pr_copy.clicked.connect(lambda: _pr_create_new(True))
+        b_pr_save.clicked.connect(_pr_save_cur)
+        b_pr_up.clicked.connect(lambda: _pr_move(-1))
+        b_pr_dn.clicked.connect(lambda: _pr_move(1))
+        b_pr_del.clicked.connect(_pr_delete_cur)
+        _refill_pr_editor(0)
+        tabs.addTab(tab_pr, "★ Пресеты" if is_ru else "★ Presets")
+
+        tab_help = QtWidgets.QWidget()
+        h_lay = QtWidgets.QVBoxLayout(tab_help)
+        guide = (
+            f"""AM-Studio {APP_VERSION} — Краткое руководство
+
+Нативная студия для локальной генерации и реставрации фото поверх stable-diffusion.cpp (Vulkan / Metal).
+
+1. БЫСТРЫЙ СТАРТ
+• Модели: перейдите на вкладку «⬇ Модели». Для карт 6–8 ГБ — FLUX.2 Klein 4B или SDXL-Turbo; для реставрации и редактирования фото — Fibo 2.0 Edit Turbo.
+• Редактирование и пакетная обработка: перетащите фото в окно или выберите «📂 Папка…» для обработки целой папки.
+
+2. НА ЧТО ВЛИЯЮТ ПАРАМЕТРЫ
+• Steps (Шаги): число шагов прорисовки. Для Turbo и FLUX моделей оптимально 4–6 шагов (больше не улучшит картинку, но замедлит генерацию). Для обычных моделей (FLUX.1 / SD3) — 15–25.
+• CFG: сила следования текстовому промпту. Для Turbo / FLUX.2 / Fibo держите строго 1.0 (высокие значения дают пережжённые цвета).
+• Strength (Сила изменений, в режиме редактирования): от 0.1 до 1.0. При 0.3–0.5 бережно сохраняются черты лица и детали оригинала; при 0.7–0.85 кадр перерисовывается сильнее.
+• Seed (Зерно) и 📌: случайное число композиции. Нажмите 📌, чтобы зафиксировать удачный кадр и доработать промпт без смены ракурса.
+• Авто-апскейл 2x: автоматически увеличивает результат в 2 раза через ESRGAN после генерации."""
+        ) if is_ru else (
+            f"""AM-Studio {APP_VERSION} — Quick Guide
+
+Native studio for local image generation and photo restoration powered by stable-diffusion.cpp (Vulkan / Metal).
+
+1. QUICK START
+• Models: open the «⬇ Models» tab. Use FLUX.2 Klein 4B or SDXL-Turbo for 6–8 GB VRAM; Fibo 2.0 Edit Turbo for photo restoration & editing.
+• Editing & Batch: drop any photo onto the canvas or click «📂 Batch…» to process an entire folder.
+
+2. PARAMETER REFERENCE
+• Steps: denoising iterations. Use 4–6 for Turbo & FLUX.2 models (higher values slow down generation without extra detail), or 15–25 for standard models.
+• CFG: prompt guidance scale. Keep at 1.0 for Turbo / FLUX.2 / Fibo (higher values cause oversaturated artifacts).
+• Strength (Edit mode): 0.1–1.0. Use 0.3–0.5 to preserve original faces and fine details; 0.7–0.85 for stronger creative changes.
+• Seed & 📌: random noise seed controlling composition. Click 📌 to lock a good composition while tweaking the prompt.
+• Auto-upscale 2x: automatically upscales outputs 2x via ESRGAN after generation."""
+        )
+        tb = QtWidgets.QTextBrowser()
+        tb.setOpenExternalLinks(True)
+        tb.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        tb.setStyleSheet("background: transparent; font-size: 13px; line-height: 1.45;")
+        lines_out = []
+        in_ul = False
+        for raw_l in guide.splitlines():
+            line = raw_l.strip()
+            if not line:
+                if in_ul:
+                    lines_out.append(chr(60) + "/ul" + chr(62))
+                    in_ul = False
+                continue
+            if line.startswith("AM-Studio "):
+                lines_out.append(f"{chr(60)}div style=font-size:15px;font-weight:700;margin-top:0;margin-bottom:6px;{chr(62)}{line}{chr(60)}/div{chr(62)}")
+            elif line[0].isdigit() and ". " in line[:4]:
+                if in_ul:
+                    lines_out.append(chr(60) + "/ul" + chr(62))
+                    in_ul = False
+                lines_out.append(f"{chr(60)}div style=font-size:13.5px;font-weight:700;margin-top:14px;margin-bottom:6px;{chr(62)}{line}{chr(60)}/div{chr(62)}")
+            elif line.startswith("• "):
+                if not in_ul:
+                    lines_out.append(f"{chr(60)}ul style=margin-top:2px;margin-bottom:8px;padding-left:20px;{chr(62)}")
+                    in_ul = True
+                item = line[2:]
+                if ":" in item:
+                    k, v = item.split(":", 1)
+                    item = f"{chr(60)}b{chr(62)}{k}:{chr(60)}/b{chr(62)}{v}"
+                lines_out.append(f"{chr(60)}li style=margin-bottom:6px;{chr(62)}{item}{chr(60)}/li{chr(62)}")
+            else:
+                if in_ul:
+                    lines_out.append(chr(60) + "/ul" + chr(62))
+                    in_ul = False
+                lines_out.append(f"{chr(60)}p style=margin-top:4px;margin-bottom:8px;{chr(62)}{line}{chr(60)}/p{chr(62)}")
+        if in_ul:
+            lines_out.append(chr(60) + "/ul" + chr(62))
+        tb.setHtml("".join(lines_out))
+        h_lay.addWidget(tb, 1)
+        tabs.addTab(tab_help, "? Справка" if is_ru else "? Help")
+
+        tabs.setCurrentIndex(max(0, min(3, int(initial_tab))))
+        bot_row = QtWidgets.QHBoxLayout()
+        b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff-bot/AM-Studio")))
+        b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
+        bot_row.addWidget(b_gh)
+        bot_row.addStretch(1)
+        bot_row.addWidget(b_ok)
+        main_lay.addLayout(bot_row)
+
+        dlg.exec()
         self.refresh_models()
         self.refresh_components()
-        if d.installed_main_file:
-            i = self.model_combo.findText(d.installed_main_file)
+        if getattr(mm, "installed_main_file", None):
+            i = self.model_combo.findText(mm.installed_main_file)
             if i >= 0:
                 self.model_combo.setCurrentIndex(i)
         self._auto_select_components()
@@ -2230,109 +2706,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def show_settings(self) -> None:
-        is_ru = get_lang() == "ru"
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Настройки — AM-Studio" if is_ru else "Settings — AM-Studio")
-        dlg.setMinimumWidth(480)
-        lay = QtWidgets.QVBoxLayout(dlg)
-        th_box = QtWidgets.QGroupBox("Тема оформления" if is_ru else "Appearance theme")
-        th_lay = QtWidgets.QHBoxLayout(th_box)
-        b_dark = self._btn("🌙 Тёмная" if is_ru else "🌙 Dark")
-        b_light = self._btn("☀️ Светлая" if is_ru else "☀️ Light")
-        b_gray = self._btn("◐ Серая" if is_ru else "◐ Gray")
-        for b, mode in ((b_dark, "dark"), (b_gray, "gray"), (b_light, "light")) if "b_gray" in locals() else ():
-            b.setCheckable(True)
-            b.setChecked(CURRENT_THEME == mode)
-        def _switch_th(mode: str):
-            _save_theme(mode)
-            b_dark.setChecked(mode == "dark")
-            b_gray.setChecked(mode == "gray"); b_light.setChecked(mode == "light")
-            app = QtWidgets.QApplication.instance()
-            if app is not None:
-                apply_style(app, mode)
-        b_dark.clicked.connect(lambda: _switch_th("dark"))
-        b_gray.clicked.connect(lambda: _switch_th("gray")); b_light.clicked.connect(lambda: _switch_th("light"))
-        th_lay.addWidget(b_dark)
-        th_lay.addWidget(b_gray); th_lay.addWidget(b_light)
-        lay.addWidget(th_box)
-
-        lang_box = QtWidgets.QGroupBox("Язык интерфейса" if is_ru else "Interface language")
-        lang_lay = QtWidgets.QHBoxLayout(lang_box)
-        b_ru = self._btn("🇷🇺 Русский")
-        b_en = self._btn("🇬🇧 English")
-        b_ru.setCheckable(True); b_en.setCheckable(True)
-        b_ru.setChecked(is_ru); b_en.setChecked(not is_ru)
-        b_ru.clicked.connect(lambda: self._switch_language_live("ru", dlg))
-        b_en.clicked.connect(lambda: self._switch_language_live("en", dlg))
-        lang_lay.addWidget(b_ru); lang_lay.addWidget(b_en)
-        lay.addWidget(lang_box)
-
-        gb = QtWidgets.QGroupBox("Папка хранения моделей" if is_ru else "Models storage folder")
-        gl = QtWidgets.QVBoxLayout(gb)
-        pl = QtWidgets.QLabel(MODELS_DIR)
-        pl.setWordWrap(True)
-        pl.setStyleSheet("color: #9ecbff; font-family: monospace;")
-        gl.addWidget(pl)
-        b_chg = self._btn("📂 Изменить папку…" if is_ru else "📂 Change folder…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and self._set_models_dir(d, pl))
-        b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: self._set_models_dir(DEFAULT_MODELS_DIR, pl))
-        gl.addWidget(self._row(b_chg, b_rst))
-        lay.addWidget(gb)
-        b_upd = self._btn("🔄 Проверить обновления" if is_ru else "🔄 Check for updates", lambda: self._check_github_updates(dlg))
-        b_ok = self._btn("Готово" if is_ru else "Done", dlg.accept)
-        b_ok.setObjectName("primaryBtn")
-        lay.addWidget(self._row(b_upd, b_ok))
-        dlg.exec()
-
-    def show_about(self) -> None:
-        is_ru = get_lang() == "ru"
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Справка — AM-Studio" if is_ru else "Help — AM-Studio")
-        dlg.setMinimumWidth(500)
-        lay = QtWidgets.QVBoxLayout(dlg)
-        guide = (
-            f"<h3>AM-Studio {APP_VERSION} — Краткое руководство</h3>"
-            "<p>Нативная студия для локальной генерации и реставрации фото поверх <b>stable-diffusion.cpp (Vulkan / Metal)</b>.</p>"
-            "<h4>1. Быстрый старт</h4>"
-            "<ul>"
-            "<li><b>Модели:</b> нажмите <i>«Скачать модели…»</i>. Для карт 6–8 ГБ — <b>FLUX.2 Klein 4B</b> или <b>SDXL-Turbo</b>; для реставрации и редактирования фото — <b>Fibo 2.0 Edit Turbo</b>.</li>"
-            "<li><b>Редактирование и пакетная обработка:</b> перетащите фото в окно или выберите <i>«📂 Пакет…»</i> для обработки целой папки.</li>"
-            "</ul>"
-            "<h4>2. На что влияют параметры</h4>"
-            "<ul>"
-            "<li><b>Steps (Шаги):</b> число шагов прорисовки. Для Turbo и FLUX моделей оптимально <b>4–6 шагов</b> (больше не улучшит картинку, но замедлит генерацию). Для обычных моделей (FLUX.1 / SD3) — <b>15–25</b>.</li>"
-            "<li><b>CFG:</b> сила следования текстовому промпту. Для Turbo / FLUX.2 / Fibo держите строго <b>1.0</b> (высокие значения дают пережжённые цвета).</li>"
-            "<li><b>Strength (Сила изменений, в режиме редактирования):</b> от <b>0.1</b> до <b>1.0</b>. При <b>0.3–0.5</b> бережно сохраняются черты лица и детали оригинала; при <b>0.7–0.85</b> кадр перерисовывается сильнее.</li>"
-            "<li><b>Seed (Зерно) и 📌:</b> случайное число композиции. Нажмите <b>📌</b>, чтобы зафиксировать удачный кадр и доработать промпт без смены ракурса.</li>"
-            "<li><b>Экономить VRAM / Авто-апскейл 2x:</b> выгружает текстовый энкодер в ОЗУ для видеокарт на 4–6 ГБ и автоматически увеличивает результат в 2 раза через ESRGAN.</li>"
-            "</ul>"
-        ) if is_ru else (
-            f"<h3>AM-Studio {APP_VERSION} — Quick Guide</h3>"
-            "<p>Native studio for local image generation and photo restoration powered by <b>stable-diffusion.cpp (Vulkan / Metal)</b>.</p>"
-            "<h4>1. Quick Start</h4>"
-            "<ul>"
-            "<li><b>Models:</b> click <i>«Download models…»</i>. Use <b>FLUX.2 Klein 4B</b> or <b>SDXL-Turbo</b> for 6–8 GB VRAM; <b>Fibo 2.0 Edit Turbo</b> for photo restoration & editing.</li>"
-            "<li><b>Editing & Batch:</b> drop any photo onto the canvas or click <i>«📂 Batch…»</i> to process an entire folder.</li>"
-            "</ul>"
-            "<h4>2. Parameter Reference</h4>"
-            "<ul>"
-            "<li><b>Steps:</b> denoising iterations. Use <b>4–6</b> for Turbo & FLUX.2 models (higher values slow down generation without extra detail), or <b>15–25</b> for standard models.</li>"
-            "<li><b>CFG:</b> prompt guidance scale. Keep at <b>1.0</b> for Turbo / FLUX.2 / Fibo (higher values cause oversaturated artifacts).</li>"
-            "<li><b>Strength (Edit mode):</b> <b>0.1–1.0</b>. Use <b>0.3–0.5</b> to preserve original faces and fine details; <b>0.7–0.85</b> for stronger creative changes.</li>"
-            "<li><b>Seed & 📌:</b> random noise seed controlling composition. Click <b>📌</b> to lock a good composition while tweaking the prompt.</li>"
-            "<li><b>Save VRAM / Auto-upscale 2x:</b> offloads text encoders to system RAM on 4–6 GB GPUs and automatically upscales outputs 2x via ESRGAN.</li>"
-            "</ul>"
-        )
-        lbl = QtWidgets.QLabel(guide)
-        lbl.setWordWrap(True)
-        lbl.setTextFormat(Qt.TextFormat.RichText)
-        lay.addWidget(lbl)
-        b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff-bot/AM-Studio")))
-        b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
-        b_ok.setObjectName("primaryBtn")
-        lay.addWidget(self._row(b_gh, b_ok))
-        dlg.exec()
-
     def _history_file(self) -> str:
         return os.path.join(OUTPUTS_DIR, "history.json")
 
@@ -2472,6 +2845,20 @@ class MainWindow(QtWidgets.QMainWindow):
 # ----------------------------------------------------------------------------
 # Тёмная тема (QSS) в духе AMD Amuse
 # ----------------------------------------------------------------------------
+def _ensure_check_icon() -> str:
+    import tempfile
+    icon_p = os.path.join(tempfile.gettempdir(), "am_studio_check_white.png")
+    pm = QtGui.QPixmap(16, 16)
+    pm.fill(Qt.GlobalColor.transparent)
+    pt = QtGui.QPainter(pm)
+    pt.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    pen = QtGui.QPen(QtGui.QColor("#ffffff"), 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    pt.setPen(pen)
+    pt.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(3.3, 8.3), QtCore.QPointF(6.6, 11.5), QtCore.QPointF(12.7, 4.7)]))
+    pt.end()
+    pm.save(icon_p, "PNG")
+    return icon_p.replace("\\", "/")
+
 def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     t_now = theme or CURRENT_THEME
     pal = QtGui.QPalette()
@@ -2538,7 +2925,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #collapsibleHeader { background: #ebedf2; text-align: left; padding: 8px 10px; border: none; font-weight: 600; color: #1f2937; }
         #collapsibleHeader:hover { background: #e1e4ec; }
         #imageView { background: #e5e7ed; border: 1px solid #cfd4df; border-radius: 10px; color: #6b7280; }
-        QGroupBox { border: 1px solid #d5d8e0; border-radius: 8px; margin-top: 8px; padding-top: 8px; font-weight: 600; }
+        QTabWidget::pane { border: 1px solid #d5d8e0; border-radius: 6px; background: #ffffff; } QTabBar::tab { background: #e5e7ed; color: #374151; padding: 7px 14px; border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; font-weight: 600; } QTabBar::tab:selected { background: #ffffff; color: #111827; border: 1px solid #d5d8e0; border-bottom-color: #ffffff; } QGroupBox { border: 1px solid #d5d8e0; border-radius: 8px; margin-top: 8px; padding-top: 8px; font-weight: 600; }
         QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
         QTreeView, QListView, QListWidget { background: #ffffff; alternate-background-color: #f6f7fa; color: #181a1f; border: 1px solid #d5d8e0; border-radius: 8px; }
         QHeaderView::section { background-color: #ebedf2; color: #374151; padding: 4px; border: none; border-right: 1px solid #d5d8e0; }
@@ -2548,9 +2935,9 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         QCheckBox { spacing: 8px; }
         QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #9ca3af; background: #ffffff; }
         QCheckBox::indicator:hover { border-color: #ed1c24; background: #f9fafb; }
-        QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; }
+        QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; image: url(__CHECK_ICON__); }
         """
-        app.setStyleSheet(light_qss)
+        app.setStyleSheet(light_qss.replace("__CHECK_ICON__", _ensure_check_icon()))
         return
     qss = """
     * { font-family: 'Inter','Segoe UI','Noto Sans',sans-serif; font-size: 13px; }
@@ -2613,7 +3000,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QPlainTextEdit:focus, QTextEdit:focus { border-color: #4a4d55; }
     #logView { font-family: 'JetBrains Mono','DejaVu Sans Mono',monospace; font-size: 12px; }
 
-    #collapsible { background: #181a1e; border: 1px solid #2c2e35; border-radius: 8px; }
+    QTabWidget::pane { border: 1px solid #2c2e35; border-radius: 6px; background: #181a1e; } QTabBar::tab { background: #202228; color: #9aa0a6; padding: 7px 14px; border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; font-weight: 600; } QTabBar::tab:selected { background: #181a1e; color: #ffffff; border: 1px solid #2c2e35; border-bottom-color: #181a1e; } #collapsible { background: #181a1e; border: 1px solid #2c2e35; border-radius: 8px; }
     #collapsibleHeader { background: #1e2026; text-align: left; padding: 8px 10px;
                          border: none; font-weight: 600; color: #d8dadd; }
     #collapsibleHeader:hover { background: #262932; }
@@ -2633,11 +3020,11 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QCheckBox { spacing: 8px; }
     QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #8b95a5; background: #2b303b; }
     QCheckBox::indicator:hover { border-color: #ed1c24; background: #343a46; }
-    QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; }
+    QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; image: url(__CHECK_ICON__); }
     """
     if (theme or CURRENT_THEME) == "gray":
         qss = qss.replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242")
-    app.setStyleSheet(qss)
+    app.setStyleSheet(qss.replace("__CHECK_ICON__", _ensure_check_icon()))
 
 
 def main() -> int:

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION="0.8.0"
+VERSION="0.8.3"
 PKG_DIR="$HOME/am-studio-src/pkg/am-studio_${VERSION}_amd64"
 
 rm -rf "$PKG_DIR"
