@@ -140,7 +140,7 @@ def find_sd_cli() -> str | None:
         os.path.join(meipass, exe_name),
         os.path.join(here, exe_name),
         "/usr/lib/am-studio/sd-cli",
-        os.path.join(HOME, "am-studio-src", "stable-diffusion.cpp", "build", "bin", exe_name),
+        os.path.join(HOME, "AM-Studio-git", "stable-diffusion.cpp", "build", "bin", exe_name),
         shutil.which(exe_name),
     ]
     for cand in candidates:

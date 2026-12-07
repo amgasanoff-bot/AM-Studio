@@ -3,3 +3,13 @@
 __pycache__/
 pkg/
 sd-cli
+
+# Local build artifacts & engine binary
+sd-cli
+sd-cli.exe
+stable-diffusion.cpp/
+pkg/
+*.deb
+*.rpm
+__pycache__/
+*.pyc

@@ -2,7 +2,7 @@
 set -e
 
 VERSION="0.8.3"
-PKG_DIR="$HOME/am-studio-src/pkg/am-studio_${VERSION}_amd64"
+PKG_DIR="$HOME/AM-Studio-git/pkg/am-studio_${VERSION}_amd64"
 
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR/DEBIAN"
@@ -10,8 +10,8 @@ mkdir -p "$PKG_DIR/usr/bin"
 mkdir -p "$PKG_DIR/usr/lib/am-studio"
 mkdir -p "$PKG_DIR/usr/share/applications"
 
-cp "$HOME/am-studio-src/am_studio.py" "$HOME/am-studio-src/model_manager.py" "$HOME/am-studio-src/i18n.py" "$HOME/am-studio-src/presets.py" "$PKG_DIR/usr/lib/am-studio/"
-cp "$HOME/am-studio-src/sd-cli" "$PKG_DIR/usr/lib/am-studio/sd-cli"
+cp "$HOME/AM-Studio-git/am_studio.py" "$HOME/AM-Studio-git/model_manager.py" "$HOME/AM-Studio-git/i18n.py" "$HOME/AM-Studio-git/presets.py" "$PKG_DIR/usr/lib/am-studio/"
+cp "$HOME/AM-Studio-git/sd-cli" "$PKG_DIR/usr/lib/am-studio/sd-cli"
 chmod +x "$PKG_DIR/usr/lib/am-studio/sd-cli"
 
 cat << CTRL > "$PKG_DIR/DEBIAN/control"
@@ -54,7 +54,7 @@ cat << 'SVG' > "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/am-studio.svg"
 </svg>
 SVG
 
-dpkg-deb --build "$PKG_DIR" "$HOME/am-studio-src/am-studio_${VERSION}_amd64.deb"
+dpkg-deb --build "$PKG_DIR" "$HOME/AM-Studio-git/am-studio_${VERSION}_amd64.deb"
 echo "--------------------------------------------------"
-echo "Готово! Пакет собран: $HOME/am-studio-src/am-studio_${VERSION}_amd64.deb"
-ls -lh "$HOME/am-studio-src/am-studio_${VERSION}_amd64.deb"
+echo "Готово! Пакет собран: $HOME/AM-Studio-git/am-studio_${VERSION}_amd64.deb"
+ls -lh "$HOME/AM-Studio-git/am-studio_${VERSION}_amd64.deb"
