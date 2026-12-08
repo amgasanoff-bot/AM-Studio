@@ -2,10 +2,10 @@
 
 # AM-Studio (`v0.8.3`)
 
-![Platform](https://shields.io)
-![Backend](https://shields.io)
-![UI](https://shields.io)
-![License](https://shields.io)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
+![Backend](https://img.shields.io/badge/Backend-Vulkan%20%7C%20Metal-orange)
+![UI](https://img.shields.io/badge/UI-PyQt6-green)
+![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
 **AM-Studio** — лёгкая нативная кроссплатформенная программа (**Windows 10–11, Linux, macOS Apple Silicon**) для локальной генерации изображений, редактирования, реставрации старых семейных фото и 2x/4x апскейлинга на **Vulkan** и **Apple Metal** — без установки Python, PyTorch, громоздкой CUDA и ручной компиляции C++.
 
