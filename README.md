@@ -3,7 +3,7 @@
 # AM-Studio (`v0.8.3`)
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
-![Backend](https://img.shields.io/badge/Backend-Vulkan_+_Metal-orange)
+![Backend](https://img.shields.io/badge/Backend-Vulkan%20%7C%20Metal-orange)
 ![UI](https://img.shields.io/badge/UI-PyQt6-green)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
