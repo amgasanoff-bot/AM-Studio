@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.8.3
+AM-Studio  v0.9.0
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.8.3"
+APP_VERSION = "0.9.0"
 
 import json
 import urllib.request
@@ -241,6 +241,30 @@ class Collapsible(QtWidgets.QWidget):
 # ----------------------------------------------------------------------------
 # Главное окно
 # ----------------------------------------------------------------------------
+def _build_diff_overlay_pixmap(before_pm: QtGui.QPixmap, after_pm: QtGui.QPixmap) -> QtGui.QPixmap:
+    if before_pm is None or before_pm.isNull() or after_pm is None or after_pm.isNull():
+        return QtGui.QPixmap()
+    from PIL import Image, ImageChops, ImageFilter
+    def _qpm_to_pil(pm: QtGui.QPixmap) -> Image.Image:
+        qimg = pm.toImage().convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+        w, h = qimg.width(), qimg.height()
+        ptr = qimg.bits()
+        ptr.setsize(h * qimg.bytesPerLine())
+        return Image.frombuffer("RGBA", (w, h), bytes(ptr), "raw", "RGBA", qimg.bytesPerLine(), 1).convert("RGB")
+    im_b = _qpm_to_pil(before_pm)
+    im_a = _qpm_to_pil(after_pm)
+    if im_b.size != im_a.size:
+        im_b = im_b.resize(im_a.size, Image.Resampling.BILINEAR)
+    diff = ImageChops.difference(im_b, im_a).convert("L")
+    diff = diff.filter(ImageFilter.GaussianBlur(radius=1.2))
+    mask = diff.point(lambda p: 0 if p < 14 else min(215, int((p - 14) * 3.2)))
+    tint = Image.new("RGBA", im_a.size, (255, 68, 92, 0))
+    tint.putalpha(mask)
+    comp = Image.alpha_composite(im_a.convert("RGBA"), tint)
+    raw = comp.tobytes("raw", "RGBA")
+    out_qimg = QtGui.QImage(raw, comp.width, comp.height, comp.width * 4, QtGui.QImage.Format.Format_RGBA8888).copy()
+    return QtGui.QPixmap.fromImage(out_qimg)
+
 class CompareImageView(QtWidgets.QLabel):
     def __init__(self, text: str = "", parent=None):
         super().__init__(text, parent)
@@ -253,7 +277,48 @@ class CompareImageView(QtWidgets.QLabel):
         self._pan_start = QtCore.QPointF()
         self._zoom = 1.0
         self._pan = QtCore.QPointF(0.0, 0.0)
+        self.brush_mode = False
+        self.brush_size = 36
+        self.brush_softness = 0.65
+        self._brushing = False
+        self._last_brush_pt = None
+        self._cursor_pos = None
+        self._brush_mask = None
+        self._brush_undo = []
+        self._brush_composited = None
+        self.on_brush_changed = None
         self.setMouseTracking(True)
+
+    def set_brush_mode(self, enabled: bool) -> None:
+        self.brush_mode = bool(enabled)
+        if self.brush_mode:
+            self._ensure_brush_mask()
+        self.update()
+
+    def clear_brush(self) -> None:
+        self._brush_mask = None
+        self._brush_undo.clear()
+        self._brush_composited = None
+        self._cmp_cache_key = None
+        self.update()
+
+    def undo_brush(self) -> bool:
+        if not self._brush_undo:
+            return False
+        self._brush_mask = self._brush_undo.pop()
+        self._rebuild_brush_composite()
+        self.update()
+        return True
+
+    def _ensure_brush_mask(self) -> None:
+        pm = self.after_pixmap
+        if pm is None or pm.isNull():
+            return
+        if self._brush_mask is None or self._brush_mask.size() != pm.size():
+            self._brush_mask = QtGui.QImage(pm.size(), QtGui.QImage.Format.Format_Alpha8)
+            self._brush_mask.fill(0)
+            self._brush_undo.clear()
+            self._brush_composited = None
 
     def reset_zoom(self) -> None:
         self._zoom = 1.0
@@ -266,7 +331,63 @@ class CompareImageView(QtWidgets.QLabel):
         self.split_enabled = bool(enabled and before and not before.isNull() and after and not after.isNull())
         self.update()
 
+    def _rebuild_brush_composite(self) -> None:
+        if self._brush_mask is None or self.before_pixmap is None or self.after_pixmap is None:
+            self._brush_composited = None
+            return
+        w, h = self.after_pixmap.width(), self.after_pixmap.height()
+        b_scaled = self.before_pixmap.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        masked_src = QtGui.QImage(w, h, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+        masked_src.fill(Qt.GlobalColor.transparent)
+        p1 = QtGui.QPainter(masked_src)
+        p1.drawPixmap(0, 0, b_scaled)
+        p1.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_DestinationIn)
+        p1.drawImage(0, 0, self._brush_mask)
+        p1.end()
+        res = self.after_pixmap.toImage().convertToFormat(QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+        p2 = QtGui.QPainter(res)
+        p2.drawImage(0, 0, masked_src)
+        p2.end()
+        self._brush_composited = QtGui.QPixmap.fromImage(res)
+        self._cmp_cache_key = None
+
+    def _widget_to_img_pt(self, pos: QtCore.QPointF):
+        r = self._image_rect()
+        if r.width() <= 0 or r.height() <= 0 or self.after_pixmap is None:
+            return None
+        ix = (pos.x() - r.left()) * self.after_pixmap.width() / r.width()
+        iy = (pos.y() - r.top()) * self.after_pixmap.height() / r.height()
+        return QtCore.QPointF(ix, iy)
+
+    def _paint_brush_stroke(self, p0: QtCore.QPointF, p1: QtCore.QPointF) -> None:
+        self._ensure_brush_mask()
+        if self._brush_mask is None:
+            return
+        r = self._image_rect()
+        scale = self.after_pixmap.width() / max(1.0, float(r.width()))
+        rad = max(2.0, (self.brush_size * 0.5) * scale)
+        pt = QtGui.QPainter(self._brush_mask)
+        pt.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        pt.setPen(Qt.PenStyle.NoPen)
+        dx, dy = p1.x() - p0.x(), p1.y() - p0.y()
+        dist = (dx * dx + dy * dy) ** 0.5
+        steps = max(1, int(dist / max(1.0, rad * 0.25)))
+        inner = max(0.0, 1.0 - self.brush_softness)
+        for i in range(steps + 1):
+            t = i / steps
+            cx, cy = p0.x() + dx * t, p0.y() + dy * t
+            grad = QtGui.QRadialGradient(cx, cy, rad)
+            grad.setColorAt(0.0, QtGui.QColor(255, 255, 255, 255))
+            grad.setColorAt(inner, QtGui.QColor(255, 255, 255, 255))
+            grad.setColorAt(1.0, QtGui.QColor(255, 255, 255, 0))
+            pt.setBrush(QtGui.QBrush(grad))
+            pt.drawEllipse(QtCore.QPointF(cx, cy), rad, rad)
+        pt.end()
+        self._rebuild_brush_composite()
+
     def _active_pm(self):
+        if self._brush_composited is not None and not self._brush_composited.isNull():
+            return self._brush_composited
         return self.after_pixmap if (self.after_pixmap and not self.after_pixmap.isNull()) else self.pixmap()
 
     def _image_rect(self) -> QtCore.QRect:
@@ -319,6 +440,21 @@ class CompareImageView(QtWidgets.QLabel):
             return self.reset_zoom()
         super().mouseDoubleClickEvent(e)
     def mousePressEvent(self, e) -> None:
+        if self.brush_mode and e.button() == Qt.MouseButton.LeftButton and self.before_pixmap and self.after_pixmap:
+            pt = self._widget_to_img_pt(e.position())
+            if pt is not None:
+                self._ensure_brush_mask()
+                if self._brush_mask is not None:
+                    if len(self._brush_undo) >= 15:
+                        self._brush_undo.pop(0)
+                    self._brush_undo.append(self._brush_mask.copy())
+                self._brushing = True
+                self._last_brush_pt = pt
+                self._paint_brush_stroke(pt, pt)
+                if callable(self.on_brush_changed):
+                    self.on_brush_changed()
+                self.update()
+                return
         r = self._image_rect()
         sx = r.left() + int(r.width() * self.split_ratio)
         if self.split_enabled and abs(e.position().x() - sx) <= 16 and e.button() == Qt.MouseButton.LeftButton:
@@ -338,7 +474,21 @@ class CompareImageView(QtWidgets.QLabel):
             return
         super().mousePressEvent(e)
 
+    def leaveEvent(self, e) -> None:
+        self._cursor_pos = None
+        if self.brush_mode:
+            self.update()
+        super().leaveEvent(e)
+
     def mouseMoveEvent(self, e) -> None:
+        self._cursor_pos = e.position()
+        if self._brushing and self.brush_mode:
+            pt = self._widget_to_img_pt(e.position())
+            if pt is not None and self._last_brush_pt is not None:
+                self._paint_brush_stroke(self._last_brush_pt, pt)
+                self._last_brush_pt = pt
+            self.update()
+            return
         if self._dragging:
             return self._update_ratio(e.position().x())
         if self._panning:
@@ -356,6 +506,11 @@ class CompareImageView(QtWidgets.QLabel):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._brushing:
+            self._brushing = False
+            self._last_brush_pt = None
+            self.update()
+            return
         if self._dragging or self._panning:
             self._dragging = self._panning = False
             self.setCursor(Qt.CursorShape.OpenHandCursor if self._zoom > 1.0 else Qt.CursorShape.ArrowCursor)
@@ -364,7 +519,8 @@ class CompareImageView(QtWidgets.QLabel):
 
     def paintEvent(self, e) -> None:
         pm = self._active_pm()
-        if pm is None or pm.isNull() or (not self.split_enabled and self._zoom <= 1.0):
+        has_comp = bool(self._brush_composited is not None and not self._brush_composited.isNull())
+        if pm is None or pm.isNull() or (not self.split_enabled and self._zoom <= 1.0 and not has_comp and not self.brush_mode):
             return super().paintEvent(e)
         pt = QtGui.QPainter(self)
         pt.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
@@ -390,6 +546,13 @@ class CompareImageView(QtWidgets.QLabel):
             pt.setBrush(QtGui.QColor(24, 26, 31, 220))
             pt.drawEllipse(QtCore.QPoint(sx, cy), 15, 15)
             pt.drawText(QtCore.QRect(sx - 15, cy - 15, 30, 30), Qt.AlignmentFlag.AlignCenter, "◀▶")
+        if self.brush_mode and self._cursor_pos is not None:
+            rad = self.brush_size * 0.5
+            pt.setBrush(Qt.BrushStyle.NoBrush)
+            pt.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0, 170), 3))
+            pt.drawEllipse(self._cursor_pos, rad, rad)
+            pt.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 235), 1.5))
+            pt.drawEllipse(self._cursor_pos, rad, rad)
         if self._zoom > 1.0:
             badge = QtCore.QRect(12, 12, 64, 24)
             pt.setPen(Qt.PenStyle.NoPen)
@@ -850,10 +1013,68 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_split_compare.setCheckable(True)
         self.btn_split_compare.setChecked(True)
         self.btn_split_compare.setVisible(False)
+        if hasattr(self, "btn_diff_overlay"):
+            self.btn_diff_overlay.setChecked(False)
+            self.btn_diff_overlay.setVisible(False)
         self.btn_split_compare.setMinimumHeight(28)
-        self.btn_split_compare.toggled.connect(lambda _: self._render_image())
+        def _on_split_toggled(chk: bool) -> None:
+            if chk and hasattr(self, "btn_brush") and self.btn_brush.isChecked():
+                self.btn_brush.setChecked(False)
+            self._render_image()
+        self.btn_split_compare.toggled.connect(_on_split_toggled)
         top_bar.addWidget(self.center_title, 1)
         top_bar.addWidget(self.btn_split_compare)
+        self.btn_diff_overlay = self._btn(f"◈ {tr('diff_overlay')}")
+        self.btn_diff_overlay.setToolTip(tr("diff_tip"))
+        self.btn_diff_overlay.setCheckable(True)
+        self.btn_diff_overlay.setChecked(False)
+        self.btn_diff_overlay.setVisible(False)
+        self.btn_diff_overlay.setMinimumHeight(28)
+        def _on_diff_toggled(chk: bool) -> None:
+            if chk and hasattr(self, "btn_brush") and self.btn_brush.isChecked():
+                self.btn_brush.setChecked(False)
+            self._render_image()
+        self.btn_diff_overlay.toggled.connect(_on_diff_toggled)
+        top_bar.addWidget(self.btn_diff_overlay)
+        self.btn_brush = self._btn(f"🖌 {tr('brush_btn')}")
+        self.btn_brush.setToolTip(tr("brush_tip"))
+        self.btn_brush.setCheckable(True)
+        self.btn_brush.setChecked(False)
+        self.btn_brush.setVisible(False)
+        self.btn_brush.setMinimumHeight(28)
+        self.btn_brush.toggled.connect(self._toggle_brush_mode)
+        top_bar.addWidget(self.btn_brush)
+
+        self.brush_panel = QtWidgets.QWidget()
+        bp_lay = QtWidgets.QHBoxLayout(self.brush_panel)
+        bp_lay.setContentsMargins(6, 0, 0, 0)
+        bp_lay.setSpacing(6)
+        bp_lay.addWidget(QtWidgets.QLabel(tr("brush_size")))
+        self.brush_size_sl = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.brush_size_sl.setRange(8, 120)
+        self.brush_size_sl.setValue(36)
+        self.brush_size_sl.setFixedWidth(72)
+        self.brush_size_sl.valueChanged.connect(lambda v: (setattr(self.image_view, "brush_size", v), self.image_view.update()))
+        bp_lay.addWidget(self.brush_size_sl)
+        bp_lay.addWidget(QtWidgets.QLabel(tr("brush_soft")))
+        self.brush_soft_sl = QtWidgets.QSlider(Qt.Orientation.Horizontal)
+        self.brush_soft_sl.setRange(0, 100)
+        self.brush_soft_sl.setValue(65)
+        self.brush_soft_sl.setFixedWidth(64)
+        self.brush_soft_sl.valueChanged.connect(lambda v: setattr(self.image_view, "brush_softness", v / 100.0))
+        bp_lay.addWidget(self.brush_soft_sl)
+        self.btn_brush_undo = self._btn("↶")
+        self.btn_brush_undo.setToolTip(tr("brush_undo"))
+        self.btn_brush_undo.setMinimumHeight(26)
+        self.btn_brush_undo.clicked.connect(self._undo_brush_stroke)
+        bp_lay.addWidget(self.btn_brush_undo)
+        self.btn_brush_save = self._btn("💾")
+        self.btn_brush_save.setToolTip(tr("brush_apply"))
+        self.btn_brush_save.setMinimumHeight(26)
+        self.btn_brush_save.clicked.connect(self._apply_brush_edits)
+        bp_lay.addWidget(self.btn_brush_save)
+        self.brush_panel.setVisible(False)
+        top_bar.addWidget(self.brush_panel)
         v.addLayout(top_bar)
 
         self.center_stack = QtWidgets.QStackedWidget()
@@ -1516,6 +1737,9 @@ class MainWindow(QtWidgets.QMainWindow):
             elif hasattr(self, "btn_split_compare") and not self.btn_edit.isChecked():
                 self.btn_split_compare.setChecked(False)
                 self.btn_split_compare.setVisible(False)
+                if hasattr(self, "btn_diff_overlay"):
+                    self.btn_diff_overlay.setChecked(False)
+                    self.btn_diff_overlay.setVisible(False)
                 self.image_view.set_compare(None, None, False)
             if auto_rm and os.path.isfile(auto_rm) and os.path.abspath(auto_rm) != os.path.abspath(self.out_path):
                 try:
@@ -1681,6 +1905,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_view.set_compare(None, None, False)
         if hasattr(self, "btn_split_compare"):
             self.btn_split_compare.setVisible(False)
+            if hasattr(self, "btn_diff_overlay"):
+                self.btn_diff_overlay.setChecked(False)
+                self.btn_diff_overlay.setVisible(False)
+        if hasattr(self, "btn_diff_overlay"):
+            self.btn_diff_overlay.setChecked(False)
+            self.btn_diff_overlay.setVisible(False)
         self.image_view.setText("Изображение появится здесь после генерации")
         self.image_view.setPixmap(QPixmap())
         if hasattr(self, "edit_cur_btn"):
@@ -1762,6 +1992,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.batch_grid.addItem(it)
 
         self.btn_split_compare.setVisible(False)
+        if hasattr(self, "btn_diff_overlay"):
+            self.btn_diff_overlay.setChecked(False)
+            self.btn_diff_overlay.setVisible(False)
         self.upscale_2x_btn.setEnabled(True)
         self.upscale_4x_btn.setEnabled(True)
         auto_lbl = "Как у фото (авто для каждого)" if is_ru else "Match photo (auto per image)"
@@ -1981,6 +2214,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.current_pixmap = pix
         self.current_image_path = path
+        self.image_view.clear_brush()
         self.image_view.reset_zoom()
         self.image_view.setText("")
         if hasattr(self, "edit_cur_btn"):
@@ -1999,21 +2233,70 @@ class MainWindow(QtWidgets.QMainWindow):
             self.btn_split_compare.setVisible(can_cmp)
             if can_cmp:
                 self.btn_split_compare.setChecked(True)
+        if hasattr(self, "btn_diff_overlay"):
+            self.btn_diff_overlay.setVisible(can_cmp)
+            if not can_cmp:
+                self.btn_diff_overlay.setChecked(False)
+        if hasattr(self, "btn_brush"):
+            self.btn_brush.setVisible(can_cmp)
+            if not can_cmp:
+                self.btn_brush.setChecked(False)
         self._render_image()
+
+    def _toggle_brush_mode(self, checked: bool) -> None:
+        if checked and hasattr(self, "btn_split_compare") and self.btn_split_compare.isChecked():
+            self.btn_split_compare.setChecked(False)
+        if checked and hasattr(self, "btn_diff_overlay") and self.btn_diff_overlay.isChecked():
+            self.btn_diff_overlay.setChecked(False)
+        if hasattr(self, "brush_panel"):
+            self.brush_panel.setVisible(bool(checked))
+        self.image_view.set_brush_mode(bool(checked))
+        if checked:
+            self._render_image()
+
+    def _undo_brush_stroke(self) -> None:
+        if self.image_view.undo_brush():
+            self._render_image()
+
+    def _apply_brush_edits(self) -> None:
+        comp = getattr(self.image_view, "_brush_composited", None)
+        if comp is None or comp.isNull():
+            return
+        os.makedirs(OUTPUTS_DIR, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        out_path = os.path.join(OUTPUTS_DIR, f"am_{ts}_brush.png")
+        comp.save(out_path, "PNG")
+        self.image_view.clear_brush()
+        if hasattr(self, "btn_brush"):
+            self.btn_brush.setChecked(False)
+        self._load_outputs_gallery()
+        self._display_image(out_path)
+        self.statusBar().showMessage(tr("brush_saved"), 5000)
 
     def _render_image(self) -> None:
         if self.current_pixmap is None or self.current_pixmap.isNull():
             return
-        scaled = self.current_pixmap.scaled(self.image_view.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        self.image_view.setPixmap(scaled)
-        can_cmp = bool(hasattr(self, "btn_split_compare") and self.btn_split_compare.isVisible() and self.btn_split_compare.isChecked() and self.input_image_path and os.path.isfile(self.input_image_path))
+        has_in = bool(self.input_image_path and os.path.isfile(self.input_image_path))
+        want_diff = bool(hasattr(self, "btn_diff_overlay") and self.btn_diff_overlay.isVisible() and self.btn_diff_overlay.isChecked() and has_in)
+        can_cmp = bool(hasattr(self, "btn_split_compare") and self.btn_split_compare.isVisible() and self.btn_split_compare.isChecked() and has_in)
         cmp_pix = None
-        if can_cmp:
+        want_brush = bool(hasattr(self, "btn_brush") and self.btn_brush.isVisible() and self.btn_brush.isChecked() and has_in)
+        if can_cmp or want_diff or want_brush:
             if getattr(self, "_cached_cmp_path", None) != self.input_image_path or getattr(self, "_cached_cmp_pix", None) is None:
                 self._cached_cmp_path = self.input_image_path
                 self._cached_cmp_pix = self._load_bounded_pixmap(self.input_image_path, 2048)
             cmp_pix = self._cached_cmp_pix
-        self.image_view.set_compare(cmp_pix, self.current_pixmap, can_cmp)
+        disp_pm = self.current_pixmap
+        if want_diff and cmp_pix is not None and not cmp_pix.isNull():
+            dk = (cmp_pix.cacheKey(), self.current_pixmap.cacheKey())
+            if getattr(self, "_cached_diff_key", None) != dk:
+                self._cached_diff_key = dk
+                self._cached_diff_pix = _build_diff_overlay_pixmap(cmp_pix, self.current_pixmap)
+            if self._cached_diff_pix is not None and not self._cached_diff_pix.isNull():
+                disp_pm = self._cached_diff_pix
+        scaled = disp_pm.scaled(self.image_view.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        self.image_view.setPixmap(scaled)
+        self.image_view.set_compare(cmp_pix, disp_pm, can_cmp)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
