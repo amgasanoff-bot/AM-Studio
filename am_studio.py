@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.9.0
+AM-Studio  v0.9.1
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.9.1"
 
 import json
 import urllib.request
@@ -570,10 +570,15 @@ class ArrowComboBox(QtWidgets.QComboBox):
         self.setMinimumWidth(120)
 
     def showPopup(self) -> None:
-        if self.count() == 0:
-            return
         menu = QtWidgets.QMenu(self)
-        menu.setMinimumWidth(max(self.width(), 240))
+        menu.setMinimumWidth(max(self.width(), 260))
+        if self.count() == 0:
+            empty_txt = "Нет моделей — нажмите «Скачать модели…» (Fibo 2.0 / FLUX.2)" if get_lang() == "ru" else "No base models — click «Download models…» (Fibo 2.0 / FLUX.2)"
+            act = menu.addAction(empty_txt)
+            act.setEnabled(False)
+            menu.exec(self.mapToGlobal(QtCore.QPoint(0, self.height())))
+            menu.deleteLater()
+            return
         cur = self.currentIndex()
         for i in range(self.count()):
             txt = self.itemText(i)
@@ -1016,7 +1021,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_diff_overlay"):
             self.btn_diff_overlay.setChecked(False)
             self.btn_diff_overlay.setVisible(False)
-        self.btn_split_compare.setMinimumHeight(28)
+        self.btn_split_compare.setFixedHeight(28)
         def _on_split_toggled(chk: bool) -> None:
             if chk and hasattr(self, "btn_brush") and self.btn_brush.isChecked():
                 self.btn_brush.setChecked(False)
@@ -1029,7 +1034,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_diff_overlay.setCheckable(True)
         self.btn_diff_overlay.setChecked(False)
         self.btn_diff_overlay.setVisible(False)
-        self.btn_diff_overlay.setMinimumHeight(28)
+        self.btn_diff_overlay.setFixedHeight(28)
         def _on_diff_toggled(chk: bool) -> None:
             if chk and hasattr(self, "btn_brush") and self.btn_brush.isChecked():
                 self.btn_brush.setChecked(False)
@@ -1041,7 +1046,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_brush.setCheckable(True)
         self.btn_brush.setChecked(False)
         self.btn_brush.setVisible(False)
-        self.btn_brush.setMinimumHeight(28)
+        self.btn_brush.setFixedHeight(28)
         self.btn_brush.toggled.connect(self._toggle_brush_mode)
         top_bar.addWidget(self.btn_brush)
 
@@ -1170,12 +1175,13 @@ class MainWindow(QtWidgets.QMainWindow):
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(6)
+        v.setSpacing(8)
         gh = QtWidgets.QHBoxLayout()
         gh.setContentsMargins(0, 0, 0, 0)
         gh.addWidget(self._label("ЛЕНТА (OUTPUTS)" if get_lang() == "ru" else "GALLERY (OUTPUTS)", "groupTitle"), 1)
         self.btn_clear_all_outputs = self._btn("🗑 Очистить" if get_lang() == "ru" else "🗑 Clear all", self.clear_all_outputs)
         self.btn_clear_all_outputs.setToolTip("Удалить все изображения из ленты" if get_lang() == "ru" else "Delete all images from gallery")
+        self.btn_clear_all_outputs.setFixedHeight(28)
         self.btn_clear_all_outputs.setStyleSheet("padding: 2px 8px; font-size: 11px;")
         gh.addWidget(self.btn_clear_all_outputs)
         v.addLayout(gh)
@@ -2263,14 +2269,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if comp is None or comp.isNull():
             return
         os.makedirs(OUTPUTS_DIR, exist_ok=True)
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        out_path = os.path.join(OUTPUTS_DIR, f"am_{ts}_brush.png")
+        out_path = ts_filename("am_brush")
         comp.save(out_path, "PNG")
         self.image_view.clear_brush()
         if hasattr(self, "btn_brush"):
             self.btn_brush.setChecked(False)
-        self._load_outputs_gallery()
-        self._display_image(out_path)
+        self.refresh_gallery()
+        self.display_image(out_path)
         self.statusBar().showMessage(tr("brush_saved"), 5000)
 
     def _render_image(self) -> None:
