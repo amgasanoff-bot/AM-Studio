@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.9.3
+AM-Studio  v0.9.4
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.9.3"
+APP_VERSION = "0.9.4"
 
 import json
 import urllib.request
@@ -1307,8 +1307,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_clear_photo"):
             self.btn_clear_photo.setVisible(False)
         self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
-        if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("По пропорциям фото:", "Original:")):
+        while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Авто:", "По пропорциям фото:", "Original:")):
             self.res_combo.removeItem(0)
+        if self.res_combo.count() > 0:
             self.res_combo.setCurrentIndex(0)
 
     def set_mode(self, edit: bool) -> None:
@@ -1416,11 +1417,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 th = max_side
                 tw = max(256, int(round((orig_w / orig_h) * max_side / 64.0)) * 64)
             label = f"Авто: {tw}x{th} (по фото)" if get_lang() == "ru" else f"Original: {tw}x{th}"
-            if self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("По пропорциям фото:", "Original:")):
-                self.res_combo.setItemText(0, label)
-                self.res_combo.setItemData(0, (tw, th))
-            else:
-                self.res_combo.insertItem(0, label, (tw, th))
+            while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Авто:", "По пропорциям фото:", "Original:")):
+                self.res_combo.removeItem(0)
+            self.res_combo.insertItem(0, label, (tw, th))
             self.res_combo.setCurrentIndex(0)
 
         self.display_image(path)
@@ -2168,7 +2167,23 @@ class MainWindow(QtWidgets.QMainWindow):
             self._reset_buttons()
             self._append_log("[Error] sd-cli не найден.")
             return
-        self._start_sd_process(args)
+        self._cleanup_process()
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyRead.connect(self._read_output)
+        self.process.finished.connect(self._on_finished)
+        self.process.errorOccurred.connect(self._on_error)
+        if _load_device() == "cpu":
+            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
+            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
+        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
+        self.process.start(self.sd_cli, args)
+        if not self.process.waitForStarted(5000):
+            self._append_log("!! Не удалось запустить процесс.")
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat("Ошибка запуска" if get_lang() == "ru" else "Start failed")
+            self._reset_buttons()
         if not self.process.waitForStarted(5000):
             self._append_log("!! Не удалось запустить процесс.")
             self.progress.setRange(0, 100)
