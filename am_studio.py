@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.9.2
+AM-Studio  v0.9.3
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.9.2"
+APP_VERSION = "0.9.3"
 
 import json
 import urllib.request
@@ -116,6 +116,7 @@ RESOLUTIONS = [
     ("1216x832 (16:9)", 1216, 832),
     ("832x1216 (9:16)", 832, 1216),
     ("768x768 (Быстрый)", 768, 768),
+    ("512x512 (Эконом VRAM)", 512, 512),
     ("1536x512 (3:1 Баннер)", 1536, 512),
 ]
 
@@ -632,10 +633,16 @@ class MainWindow(QtWidgets.QMainWindow):
             pick(self.vae_combo, "flux2")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
             pick(self.llmvision_combo, "mmproj")
+        elif "qwen" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "qwen")
+            pick(self.llm_combo, "qwen", "mmproj")
+            pick(self.llmvision_combo, "mmproj")
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
-        is_modern = ("fibo2" in model_name) or ("flux" in model_name)
+        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name)
         if hasattr(self, "neg_block"):
             self.neg_block.setVisible(not is_modern)
         if hasattr(self, "strength_widget"):
@@ -649,6 +656,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.current_image_path: str | None = None
         self.current_pixmap: QPixmap | None = None
         self._progress_done = False
+        self._batch_active = False
+        self._batch_files = []
+        self._batch_queue = []
+        self._batch_folder_path = None
+        self._batch_dst_dir = None
+        self._batch_total = 0
+        self._batch_done = 0
+        self._batch_failed = 0
+        self._batch_uid = ""
+        self._batch_mode = "edit"
+        self._batch_auto_up2 = False
 
         self.setAcceptDrops(True)
         self.setWindowTitle(f"{APP_NAME}  {APP_VERSION}")
@@ -1205,7 +1223,6 @@ class MainWindow(QtWidgets.QMainWindow):
         del_act.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
         del_act.triggered.connect(self._delete_selected_gallery_item)
         self.gallery.addAction(del_act)
-        self.gallery.itemDoubleClicked.connect(lambda it: self._restore_history_for_path(it.data(Qt.ItemDataRole.UserRole)))
         v.addWidget(self.gallery, stretch=1)
 
         self.hist_box = QtWidgets.QFrame()
@@ -1500,23 +1517,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.generate_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
 
-        self._cleanup_process()
-        self.process = QProcess(self)
-        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.process.readyRead.connect(self._read_output)
-        self.process.finished.connect(self._on_finished)
-        self.process.errorOccurred.connect(self._on_error)
-        if _load_device() == "cpu":
-            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
-            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
-        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
-        self.process.start(self.sd_cli, args)
-        if not self.process.waitForStarted(5000):
-            self._append_log("!! Не удалось запустить процесс.")
-            self.progress.setRange(0, 100)
-            self.progress.setValue(0)
-            self.progress.setFormat("Ошибка запуска")
-            self._reset_buttons()
+        self._start_sd_process(args)
 
     def _use_last_seed(self) -> None:
         if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
@@ -1778,6 +1779,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 is_ru = get_lang() == "ru"
                 if "cannot identify model family" in log_low:
                     err_msg = "Неизвестная архитектура GGUF (проверьте имя/компоненты)" if is_ru else "Unknown GGUF family (check name/components)"
+                elif "erroroutofdevicememory" in log_low:
+                    err_msg = "Лимит VRAM Vulkan — выберите 768×768 / 512×512 или CPU в ⚙" if is_ru else "Vulkan VRAM limit — use 768×768 / 512×512 or CPU in ⚙"
                 elif "out of memory" in log_low or "errordevicelost" in log_low or "alloc" in log_low:
                     err_msg = "Нехватка видеопамяти (уменьшите размер или закройте браузер)" if is_ru else "Out of VRAM (lower resolution or close apps)"
                 elif "failed to load" in log_low or "cannot open" in log_low or "no such file" in log_low:
@@ -1837,6 +1840,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "prompt": self.prompt_edit.toPlainText(),
             "neg_prompt": self.neg_prompt_edit.text(),
             "res_idx": self.res_combo.currentIndex(),
+            "res_wh": self.res_combo.currentData(),
             "steps": self.steps_slider.value(),
             "cfg": self.cfg_slider.value(),
             "strength": self.strength_slider.value(),
@@ -1868,7 +1872,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.preset_combo.blockSignals(False)
         self.prompt_edit.setPlainText(st.get("prompt", ""))
         self.neg_prompt_edit.setText(st.get("neg_prompt", ""))
-        if 0 <= st.get("res_idx", -1) < self.res_combo.count():
+        res_wh = st.get("res_wh")
+        matched_res = False
+        if isinstance(res_wh, (list, tuple)) and len(res_wh) == 2:
+            target_wh = (int(res_wh[0]), int(res_wh[1]))
+            for ri in range(self.res_combo.count()):
+                if self.res_combo.itemData(ri) == target_wh:
+                    self.res_combo.setCurrentIndex(ri)
+                    matched_res = True
+                    break
+        if not matched_res and 0 <= st.get("res_idx", -1) < self.res_combo.count():
             self.res_combo.setCurrentIndex(st["res_idx"])
         self.steps_slider.setValue(st.get("steps", 4))
         self.cfg_slider.setValue(st.get("cfg", 10))
@@ -1899,6 +1912,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.image_view.set_compare(self._load_bounded_pixmap(in_p, 2048), self.current_pixmap, bool(st.get("split_checked", True)))
                 self.btn_split_compare.setVisible(True)
                 self.btn_split_compare.setChecked(bool(st.get("split_checked", True)))
+                if hasattr(self, "btn_diff_overlay"):
+                    self.btn_diff_overlay.setVisible(True)
+                if hasattr(self, "btn_brush"):
+                    self.btn_brush.setVisible(True)
 
     def _switch_language_live(self, new_lang: str, dlg=None) -> None:
         if (getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning) or getattr(self, "_batch_active", False):
@@ -2151,17 +2168,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self._reset_buttons()
             self._append_log("[Error] sd-cli не найден.")
             return
-        self._cleanup_process()
-        self.process = QProcess(self)
-        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.process.readyRead.connect(self._read_output)
-        self.process.finished.connect(self._on_finished)
-        self.process.errorOccurred.connect(self._on_error)
-        if _load_device() == "cpu":
-            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
-            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
-        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
-        self.process.start(self.sd_cli, args)
+        self._start_sd_process(args)
+        if not self.process.waitForStarted(5000):
+            self._append_log("!! Не удалось запустить процесс.")
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat("Ошибка запуска" if get_lang() == "ru" else "Start failed")
+            self._reset_buttons()
 
     def upscale_current_image(self, mult: int = 2) -> None:
         if getattr(self, "_batch_files", None):
@@ -2194,6 +2207,7 @@ class MainWindow(QtWidgets.QMainWindow):
         src_path = self._prepare_edit_input(self.current_image_path, allow_downscale=False)
         self._upscale_src = self.current_image_path
         self._upscale_mult = up_mult
+        self._upscale_model_name = os.path.basename(up_model).lower()
         self.out_path = ts_filename(f"am_up{up_mult}x")
         args = ["-M", "upscale", "--upscale-model", up_model, "--upscale-tile-size", "128", "-i", src_path, "-o", self.out_path]
         self.statusBar().showMessage(" ".join([self.sd_cli] + args))
@@ -2333,6 +2347,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if res:
             try:
                 os.remove(path)
+                self._remove_history_record(path)
                 self._apply_placeholder()
                 self.refresh_gallery()
                 self.statusBar().showMessage((f"Удалено: {os.path.basename(path)}" if is_ru else f"Deleted: {os.path.basename(path)}"), 4000)
@@ -2396,6 +2411,11 @@ class MainWindow(QtWidgets.QMainWindow):
             except OSError:
                 pass
         self._thumb_cache = {}
+        try:
+            if os.path.isfile(self._history_file()):
+                os.remove(self._history_file())
+        except OSError:
+            pass
         if getattr(self, "current_image_path", None) and os.path.dirname(os.path.abspath(self.current_image_path)) == os.path.abspath(OUTPUTS_DIR):
             self._apply_placeholder()
         self.refresh_gallery()
@@ -2936,13 +2956,7 @@ Native studio for local image generation and photo restoration powered by stable
 
 
     def toggle_lang(self) -> None:
-        nxt = "en" if get_lang() == "ru" else "ru"
-        set_lang(nxt)
-        w = MainWindow()
-        w.show()
-        QtWidgets.QApplication.instance()._active_win = w
-        self.close()
-        self.deleteLater()
+        self._switch_language_live("en" if get_lang() == "ru" else "ru")
 
     def _set_models_dir(self, new_dir: str, lbl_widget=None) -> None:
         global MODELS_DIR, COMPONENTS_DIR
@@ -3037,6 +3051,17 @@ Native studio for local image generation and photo restoration powered by stable
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
             os.replace(tmp, self._history_file())
+        except Exception:
+            pass
+
+    def _remove_history_record(self, img_path: str) -> None:
+        try:
+            data = self._load_history()
+            if data.pop(os.path.basename(img_path), None) is not None:
+                tmp = self._history_file() + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                os.replace(tmp, self._history_file())
         except Exception:
             pass
 
@@ -3138,6 +3163,7 @@ Native studio for local image generation and photo restoration powered by stable
         if res:
             try:
                 os.remove(path)
+                self._remove_history_record(path)
                 if self.current_image_path == path:
                     self._apply_placeholder()
                 self.refresh_gallery()
@@ -3335,7 +3361,7 @@ def main() -> int:
     app = QtWidgets.QApplication(sys.argv)
     os.makedirs(AM_DIR, exist_ok=True)
     for fn in os.listdir(AM_DIR):
-        if fn.startswith(".tmp_in_"):
+        if fn.startswith((".tmp_in_", "am_in_")):
             try:
                 os.remove(os.path.join(AM_DIR, fn))
             except OSError:

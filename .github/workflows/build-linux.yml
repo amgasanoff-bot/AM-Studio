@@ -31,7 +31,13 @@ jobs:
           cmake -S sd-cpp -B sd-cpp/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DSD_VULKAN=ON \
-            -DSD_BUILD_EXAMPLES=ON
+            -DSD_BUILD_EXAMPLES=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_AVX2=ON \
+            -DGGML_AVX512=OFF \
+            -DGGML_AVX512_VBMI=OFF \
+            -DGGML_AVX512_VNNI=OFF \
+            -DGGML_AVX512_BF16=OFF
           cmake --build sd-cpp/build --target sd-cli -j$(nproc)
           strip sd-cpp/build/bin/sd-cli
           ldd --version | head -n 1

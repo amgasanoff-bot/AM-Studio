@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v0.9.2`)
+# AM-Studio (`v0.9.3`)
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Backend](https://img.shields.io/badge/Backend-Vulkan_+_Metal-orange)
@@ -13,7 +13,7 @@
 
 ---
 
-## Основные возможности (`v0.9.2`)
+## Основные возможности (`v0.9.3`)
 
 * **Единое рабочее пространство:**
   * Настройки, менеджер моделей, пресеты и справка объединены в одном удобном окне.
@@ -38,16 +38,16 @@
 
 Скачайте сборку под вашу систему на странице **[Releases](../../releases)**:
 
-* **Windows 10 / 11 (`x64`):** Запустите установщик **`AM-Studio-v0.9.2-Setup.exe`** или распакуйте portable-архив `.zip`.
+* **Windows 10 / 11 (`x64`):** Запустите установщик **`AM-Studio-v0.9.3-Setup.exe`** или распакуйте portable-архив `.zip`.
 * **Ubuntu / Debian / Linux Mint (`amd64`):**
   ```bash
-  sudo apt install ./am-studio_0.9.2_amd64.deb
+  sudo apt install ./am-studio_0.9.3_amd64.deb
   ```
 * **Fedora / ALT Linux / openSUSE / RED OS (`x86_64`):**
   ```bash
-  sudo dnf install ./am-studio-0.9.2-1.x86_64.rpm
+  sudo dnf install ./am-studio-0.9.3-1.x86_64.rpm
   ```
-* **macOS (`Apple Silicon M1–M5`):** Распакуйте **`AM-Studio-v0.9.2-macos-arm64.zip`** и перенесите `AM-Studio.app` в папку «Программы».
+* **macOS (`Apple Silicon M1–M5`):** Распакуйте **`AM-Studio-v0.9.3-macos-arm64.zip`** и перенесите `AM-Studio.app` в папку «Программы».
 
 ---
 
