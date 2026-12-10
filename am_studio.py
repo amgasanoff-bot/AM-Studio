@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.9.1
+AM-Studio  v0.9.2
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 
 import json
 import urllib.request
@@ -977,7 +977,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view.setMaximumBlockCount(1500)
         self.log_view.setMaximumHeight(160)
         self.log_view.setObjectName("logView")
+        self.btn_copy_log = self._btn("📋 " + ("Копировать лог" if get_lang() == "ru" else "Copy log"))
+        self.btn_copy_log.setFixedHeight(24)
+        self.btn_copy_log.clicked.connect(lambda: (QtWidgets.QApplication.clipboard().setText(self.log_view.toPlainText()), self.statusBar().showMessage("Лог скопирован" if get_lang() == "ru" else "Log copied", 3000)))
         self.logs_box.add_widget(self.log_view)
+        self.logs_box.add_widget(self.btn_copy_log)
         v.addWidget(self.logs_box)
 
         v.addStretch(1)
@@ -1555,16 +1559,18 @@ class MainWindow(QtWidgets.QMainWindow):
         reader.setAutoTransform(True)
         sz = reader.size()
         limit = max(1536, int(max_side))
+        non_ascii = not path.isascii()
         need_scale = allow_downscale and sz.isValid() and max(sz.width(), sz.height()) > limit
-        if need_scale or is_tiff:
+        if need_scale or is_tiff or non_ascii:
             if need_scale:
                 scaled_sz = sz.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio)
                 reader.setScaledSize(scaled_sz)
             img = reader.read()
             if not img.isNull():
                 import tempfile
-                os.makedirs(AM_DIR, exist_ok=True)
-                fd, tmp_in = tempfile.mkstemp(prefix=".tmp_in_", suffix=".png", dir=AM_DIR)
+                tmp_dir = tempfile.gettempdir() if (non_ascii and tempfile.gettempdir().isascii()) else AM_DIR
+                os.makedirs(tmp_dir, exist_ok=True)
+                fd, tmp_in = tempfile.mkstemp(prefix="am_in_", suffix=".png", dir=tmp_dir)
                 os.close(fd)
                 if img.save(tmp_in, "PNG"):
                     self._temp_input_files = getattr(self, "_temp_input_files", []) + [tmp_in]
@@ -1768,7 +1774,17 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             if exit_status == QProcess.ExitStatus.NormalExit:
                 self.progress.setValue(0)
-                self.progress.setFormat("Ошибка сохранения" if get_lang() == "ru" else "Output missing")
+                log_low = self.log_view.toPlainText().lower()
+                is_ru = get_lang() == "ru"
+                if "cannot identify model family" in log_low:
+                    err_msg = "Неизвестная архитектура GGUF (проверьте имя/компоненты)" if is_ru else "Unknown GGUF family (check name/components)"
+                elif "out of memory" in log_low or "errordevicelost" in log_low or "alloc" in log_low:
+                    err_msg = "Нехватка видеопамяти (уменьшите размер или закройте браузер)" if is_ru else "Out of VRAM (lower resolution or close apps)"
+                elif "failed to load" in log_low or "cannot open" in log_low or "no such file" in log_low:
+                    err_msg = "Не удалось открыть файл/компонент (проверьте энкодеры)" if is_ru else "Failed to open file/component (check encoders)"
+                else:
+                    err_msg = "Ошибка генерации (см. лог ниже)" if is_ru else "Generation failed (see log below)"
+                self.progress.setFormat(err_msg)
                 self._append_log("!! Процесс завершился без создания выходного файла.")
             self._cleanup_temp_inputs()
             self._append_log(f"· Завершено (код {code}).")

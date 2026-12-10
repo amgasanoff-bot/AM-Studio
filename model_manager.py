@@ -186,7 +186,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/0.9.1"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/0.9.2"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
@@ -221,7 +221,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
         self.worker = None
         self.installed_main_file = None
         self.setWindowTitle(tr("mm_title"))
-        self.resize(680, 440)
+        self.resize(760, 460)
 
         v = QtWidgets.QVBoxLayout(self)
         v.addWidget(QtWidgets.QLabel(tr("mm_intro")))
@@ -272,6 +272,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
 
     def _fill(self) -> None:
         self.lw.setWordWrap(True)
+        self.lw.setUniformItemSizes(False)
         self.lw.setSpacing(4)
         self.lw.clear()
         for e in MODEL_CATALOG:
@@ -279,6 +280,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
             sz = _entry_field(e, "size")
             st = tr("mm_installed") if ok else f"⬇  {sz}"
             it = QtWidgets.QListWidgetItem(f"{_entry_field(e, 'title')}    {st}\n{_entry_field(e, 'desc')}")
+            it.setToolTip(_entry_field(e, "desc"))
             it.setData(Qt.ItemDataRole.UserRole, e)
             if ok:
                 it.setForeground(QtGui.QColor("#3fb950"))
