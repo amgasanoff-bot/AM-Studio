@@ -70,6 +70,20 @@ MODEL_CATALOG = [
         ],
     },
     {
+        "title_ru": "Ideogram 4.6 Dev (Q4_K_M · 12–16 ГБ VRAM · Текст и Фото)",
+        "title_en": "Ideogram 4.6 Dev (Q4_K_M · 12–16 GB VRAM · Text & Photo)",
+        "desc_ru": "Флагманская модель с точным текстом и редактированием фото (12 шагов, CFG 1.0). Для карт от 12 ГБ VRAM.",
+        "desc_en": "Flagship model with accurate typography & photo editing (12 steps, CFG 1.0). For 12+ GB VRAM GPUs.",
+        "size_ru": "~11.5 ГБ", "size_en": "~11.5 GB",
+        "main_file": "ideogram_4.6-Q4_K_M.gguf",
+        "files": [
+            ("models", "ideogram_4.6-Q4_K_M.gguf", f"{HF}/leejet/Ideogram-4.6-dev-GGUF/resolve/main/ideogram_4.6-Q4_K_M.gguf"),
+            ("components", "Qwen3VL-8B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf"),
+            ("components", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", f"{HF}/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"),
+            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+    },
+    {
         "title_ru": "SDXL-Turbo 1.0 (fp16 · 6–8 ГБ VRAM · Только текст / img2img)",
         "title_en": "SDXL-Turbo 1.0 (fp16 · 6–8 GB VRAM · Text / img2img)",
         "desc_ru": "Сверхбыстрая генерация за 4 шага (CFG 1.0–1.5) с поддержкой негативного промпта. Для карт от 6 ГБ.",
@@ -186,7 +200,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.0.0"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.0.1"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()

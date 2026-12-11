@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.0.0
+AM-Studio  v1.0.1
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 import json
 import urllib.request
@@ -640,10 +640,16 @@ class MainWindow(QtWidgets.QMainWindow):
             pick(self.vae_combo, "qwen")
             pick(self.llm_combo, "qwen", "mmproj")
             pick(self.llmvision_combo, "mmproj")
+        elif "ideogram" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3vl-8b", "mmproj")
+            pick(self.llmvision_combo, "mmproj-qwen3vl-8b")
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
-        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name)
+        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name) or ("ideogram" in model_name)
         if hasattr(self, "neg_block"):
             self.neg_block.setVisible(not is_modern)
         if hasattr(self, "strength_widget"):
@@ -898,7 +904,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.neg_block)
 
         # --- Компоненты (сворачиваемый) ---
-        self.components_box = Collapsible("Компоненты  (Fibo 2.0 / FLUX / SD3)" if get_lang() == "ru" else "Components  (Fibo 2.0 / FLUX / SD3)",
+        self.components_box = Collapsible("Компоненты и LoRA" if get_lang() == "ru" else "Components & LoRA",
                                          expanded=False)
         for label, attr in (
             ("VAE", "vae_combo"),
