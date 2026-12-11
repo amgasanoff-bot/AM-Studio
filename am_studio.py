@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v0.9.4
+AM-Studio  v1.0.0
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "0.9.4"
+APP_VERSION = "1.0.0"
 
 import json
 import urllib.request
@@ -105,6 +105,7 @@ def _load_models_dir() -> str:
 
 MODELS_DIR = _load_models_dir()
 COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
+LORAS_DIR = os.path.join(MODELS_DIR, "loras")
 OUTPUTS_DIR = os.path.join(AM_DIR, "outputs")
 
 MODEL_EXTS = (".gguf", ".safetensors")
@@ -123,7 +124,7 @@ RESOLUTIONS = [
 
 def ensure_dirs() -> None:
     """Автоматически создаёт рабочую структуру папок пользователя."""
-    for d in (AM_DIR, MODELS_DIR, COMPONENTS_DIR, OUTPUTS_DIR):
+    for d in (AM_DIR, MODELS_DIR, COMPONENTS_DIR, LORAS_DIR, OUTPUTS_DIR):
         try:
             os.makedirs(d, exist_ok=True)
         except OSError as exc:  # pragma: no cover
@@ -833,6 +834,11 @@ class MainWindow(QtWidgets.QMainWindow):
         sl.addWidget(self.strength_slider, 1)
         sl.addWidget(self.strength_val)
         ev.addWidget(self.strength_widget)
+        self.hd_tiles_chk = QtWidgets.QCheckBox("🧩 HD по фрагментам" if get_lang() == "ru" else "🧩 HD Tiled Restore")
+        self.hd_tiles_chk.setVisible(False)
+        self.hd_tiles_chk.setToolTip("Разбивает крупный скан на фрагменты 1024×1024 и склеивает в полном исходном разрешении без швов" if get_lang() == "ru" else "Splits large scans into 1024×1024 tiles and blends seamlessly at full native resolution")
+        self.hd_tiles_chk.toggled.connect(self._on_hd_tiles_toggled)
+        ev.addWidget(self.hd_tiles_chk)
         self.edit_block.setVisible(False)
         if hasattr(self, "strength_widget"):
             m = self.model_combo.currentText().lower()
@@ -906,6 +912,20 @@ class MainWindow(QtWidgets.QMainWindow):
             setattr(self, attr, combo)
             self.components_box.add_widget(
                 self._row(self._label(label), combo))
+        self.lora_combo = ArrowComboBox()
+        self.lora_combo.setMinimumHeight(28)
+        self.lora_combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
+        self.lora_weight = QtWidgets.QDoubleSpinBox()
+        self.lora_weight.setRange(0.05, 1.50)
+        self.lora_weight.setSingleStep(0.05)
+        self.lora_weight.setValue(0.80)
+        self.lora_weight.setFixedSize(62, 28)
+        self.lora_weight.setToolTip("Вес LoRA (0.1–1.5)" if get_lang() == "ru" else "LoRA weight (0.1–1.5)")
+        btn_lora_dir = self._btn("📁", lambda: (ensure_dirs(), QDesktopServices.openUrl(QUrl.fromLocalFile(LORAS_DIR))))
+        btn_lora_dir.setFixedSize(28, 28)
+        btn_lora_dir.setStyleSheet("padding:0px; font-size:13px;")
+        btn_lora_dir.setToolTip("Открыть папку LoRA" if get_lang() == "ru" else "Open LoRA folder")
+        self.components_box.add_widget(self._row(self._label("LoRA"), self.lora_combo, self.lora_weight, btn_lora_dir))
         v.addWidget(self.components_box)
 
         # --- Разрешение и параметры в 2 колонки ---
@@ -1290,6 +1310,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 idx = combo.findData(current)
                 if idx >= 0:
                     combo.setCurrentIndex(idx)
+        if hasattr(self, "lora_combo"):
+            cur_lora = self.lora_combo.currentData()
+            self.lora_combo.clear()
+            self.lora_combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
+            for lf in list_files(LORAS_DIR, MODEL_EXTS):
+                self.lora_combo.addItem(os.path.basename(lf), lf)
+            if cur_lora:
+                li = self.lora_combo.findData(cur_lora)
+                if li >= 0:
+                    self.lora_combo.setCurrentIndex(li)
 
     def open_models_dir(self) -> None:
         ensure_dirs()
@@ -1311,6 +1341,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.res_combo.removeItem(0)
         if self.res_combo.count() > 0:
             self.res_combo.setCurrentIndex(0)
+        if hasattr(self, "hd_tiles_chk"):
+            self.hd_tiles_chk.setChecked(False)
+            self.hd_tiles_chk.setVisible(False)
 
     def set_mode(self, edit: bool) -> None:
         self.edit_block.setVisible(edit)
@@ -1422,6 +1455,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self.res_combo.insertItem(0, label, (tw, th))
             self.res_combo.setCurrentIndex(0)
 
+        if hasattr(self, "hd_tiles_chk"):
+            if max(orig_w, orig_h) > 1600:
+                grid = self._compute_tile_grid(orig_w, orig_h)
+                n_t = len(grid)
+                self._hd_native_wh = (orig_w, orig_h)
+                self.hd_tiles_chk.setText(f"🧩 HD по фрагментам ({n_t} частей · ~{n_t}× дольше)" if get_lang() == "ru" else f"🧩 HD Tiled ({n_t} parts · ~{n_t}× slower)")
+                self.hd_tiles_chk.setVisible(True)
+            else:
+                self.hd_tiles_chk.setChecked(False)
+                self.hd_tiles_chk.setVisible(False)
         self.display_image(path)
         self.center_title.setText((f"Исходное фото: {os.path.basename(path)}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}"))
         self.statusBar().showMessage((f"Исходное фото: {os.path.basename(path)}{size_hint}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}{size_hint}"))
@@ -1491,6 +1534,10 @@ class MainWindow(QtWidgets.QMainWindow):
         cfg = self.cfg_slider.value() / 10.0
         strength = self.strength_slider.value() / 10.0
 
+        if edit_mode and getattr(self, "hd_tiles_chk", None) and self.hd_tiles_chk.isVisible() and self.hd_tiles_chk.isChecked():
+            self._start_hd_tiled_restore(self.input_image_path, model, prompt, steps, cfg, strength)
+            return
+
         self.out_path = ts_filename("am")
         self._pending_hist = {
             "mode": "edit" if edit_mode else "txt2img",
@@ -1517,6 +1564,125 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cancel_btn.setEnabled(True)
 
         self._start_sd_process(args)
+
+    def _on_hd_tiles_toggled(self, checked: bool) -> None:
+        is_ru = get_lang() == "ru"
+        wh = getattr(self, "_hd_native_wh", None)
+        while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith("HD:"):
+            self.res_combo.removeItem(0)
+        if checked and wh:
+            self.res_combo.insertItem(0, f"HD: {wh[0]}x{wh[1]} (оригинал)" if is_ru else f"HD: {wh[0]}x{wh[1]} (native)", wh)
+            self.res_combo.setCurrentIndex(0)
+            self.res_combo.setEnabled(False)
+        else:
+            self.res_combo.setEnabled(True)
+            if self.res_combo.count() > 0:
+                self.res_combo.setCurrentIndex(0)
+
+    def _compute_tile_grid(self, w: int, h: int, tile: int = 1024, overlap: int = 192) -> list[tuple[int, int, int, int]]:
+        def _axis(total: int) -> list[int]:
+            if total <= tile:
+                return [0]
+            n = max(2, int(__import__("math").ceil((total - overlap) / max(64, tile - overlap))))
+            step = (total - tile) / max(1, n - 1)
+            return [int(round(i * step)) for i in range(n)]
+        xs, ys = _axis(w), _axis(h)
+        return [(x, y, min(tile, w), min(tile, h)) for y in ys for x in xs]
+
+    def _start_hd_tiled_restore(self, src_path: str, model: str, prompt: str, steps: int, cfg: float, strength: float) -> None:
+        import tempfile, random
+        reader = QtGui.QImageReader(src_path)
+        reader.setAutoTransform(True)
+        img = reader.read()
+        if img.isNull():
+            return
+        w, h = img.width(), img.height()
+        grid = self._compute_tile_grid(w, h)
+        tmp_dir = tempfile.mkdtemp(prefix="am_tiles_")
+        seed = self.seed_spin.value() if (hasattr(self, "seed_spin") and self.seed_spin.value() >= 0) else random.randint(1, 2147483647)
+        queue = []
+        for idx, (x, y, tw, th) in enumerate(grid):
+            crop = img.copy(x, y, tw, th)
+            in_f = os.path.join(tmp_dir, f"in_{idx:03d}.png")
+            out_f = os.path.join(tmp_dir, f"out_{idx:03d}.png")
+            crop.save(in_f, "PNG")
+            queue.append({"idx": idx, "x": x, "y": y, "w": tw, "h": th, "in": in_f, "out": out_f})
+        self._tile_state = {
+            "active": True, "tmp_dir": tmp_dir, "src": src_path, "W": w, "H": h,
+            "total": len(queue), "done": 0, "queue": queue, "done_tiles": [],
+            "model": model, "prompt": prompt, "steps": steps, "cfg": cfg, "strength": strength, "seed": seed,
+            "final_out": ts_filename("am_hd"),
+        }
+        self._run_next_hd_tile()
+
+    def _run_next_hd_tile(self) -> None:
+        st = getattr(self, "_tile_state", None)
+        is_ru = get_lang() == "ru"
+        if not st or not st.get("active") or not st["queue"]:
+            self._finish_hd_tiles()
+            return
+        t = st["queue"].pop(0)
+        st["cur"] = t
+        st["done"] += 1
+        self.out_path = t["out"]
+        args = self._build_args(st["model"], st["prompt"], t["w"], t["h"], st["steps"], st["cfg"], True, st["strength"], t["in"])
+        if "--seed" in args:
+            args[args.index("--seed") + 1] = str(st["seed"])
+        self.log_view.clear()
+        self._append_log(f"[HD Tile {st['done']}/{st['total']}] ({t['x']},{t['y']}) {t['w']}x{t['h']}")
+        self._append_log("$ " + self.sd_cli + " " + " ".join(args))
+        self.progress.setRange(0, 0)
+        self.progress.setFormat(f"HD фрагмент {st['done']}/{st['total']}…" if is_ru else f"HD part {st['done']}/{st['total']}…")
+        self._stage = "load"
+        self.generate_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+        self._start_sd_process(args)
+
+    def _finish_hd_tiles(self) -> None:
+        st = getattr(self, "_tile_state", None)
+        self._tile_state = None
+        self._reset_buttons()
+        if not st:
+            return
+        try:
+            tiles = st.get("done_tiles", [])
+            if tiles:
+                from PIL import Image, ImageDraw
+                W, H = st["W"], st["H"]
+                canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                ov = 192
+                for t in tiles:
+                    if not os.path.isfile(t["out"]):
+                        continue
+                    im = Image.open(t["out"]).convert("RGBA")
+                    if im.size != (t["w"], t["h"]):
+                        im = im.resize((t["w"], t["h"]), Image.Resampling.LANCZOS)
+                    mask = Image.new("L", (t["w"], t["h"]), 255)
+                    drw = ImageDraw.Draw(mask)
+                    if t["x"] > 0:
+                        for i in range(min(ov, t["w"])):
+                            drw.line([(i, 0), (i, t["h"])], fill=int(255 * i / ov))
+                    if t["y"] > 0:
+                        for j in range(min(ov, t["h"])):
+                            a_y = int(255 * j / ov)
+                            row = mask.crop((0, j, t["w"], j + 1)).point(lambda p, ay=a_y: min(p, ay))
+                            mask.paste(row, (0, j))
+                    im.putalpha(mask)
+                    canvas.alpha_composite(im, (t["x"], t["y"]))
+                final_out = st["final_out"]
+                canvas.convert("RGB").save(final_out, "PNG")
+                self._save_history_record(final_out, {
+                    "mode": "edit", "model": os.path.basename(st["model"]), "prompt": st["prompt"],
+                    "neg_prompt": self.neg_prompt_edit.text().strip(), "width": W, "height": H,
+                    "steps": st["steps"], "cfg": st["cfg"], "strength": st["strength"], "seed": st["seed"],
+                })
+                self.display_image(final_out)
+                self.refresh_gallery()
+                self._update_history_panel(final_out)
+                self.progress.setValue(100)
+                self.progress.setFormat("HD по фрагментам готово (100%)" if get_lang() == "ru" else "HD tiled done (100%)")
+        finally:
+            shutil.rmtree(st.get("tmp_dir", ""), ignore_errors=True)
 
     def _use_last_seed(self) -> None:
         if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
@@ -1582,6 +1748,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return path
 
     def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input_path=None):
+        lora_path = self.lora_combo.currentData() if hasattr(self, "lora_combo") else None
+        if lora_path and os.path.isfile(lora_path):
+            stem = os.path.splitext(os.path.basename(lora_path))[0]
+            w_val = round(self.lora_weight.value(), 2) if hasattr(self, "lora_weight") else 0.8
+            tag = f"<lora:{stem}:{w_val}>"
+            if f"<lora:{stem}:" not in prompt:
+                prompt = f"{prompt}, {tag}" if prompt.strip() else tag
         vae = self.vae_combo.currentData()
         clip = self.clip_combo.currentData()
         llm = self.llm_combo.currentData()
@@ -1620,11 +1793,17 @@ class MainWindow(QtWidgets.QMainWindow):
             args += ["--llm", llm]
         if llmvision:
             args += ["--llm_vision", llmvision]
+        if (lora_path and os.path.isfile(lora_path)) or "<lora:" in prompt:
+            ensure_dirs()
+            args += ["--lora-model-dir", LORAS_DIR]
         return args
 
     def on_cancel(self) -> None:
         self._batch_active = False
         self._batch_queue = []
+        if getattr(self, "_tile_state", None):
+            shutil.rmtree(self._tile_state.get("tmp_dir", ""), ignore_errors=True)
+            self._tile_state = None
         self._cleanup_temp_inputs()
         proc = getattr(self, "process", None)
         if proc is not None and proc.state() != QProcess.ProcessState.NotRunning:
@@ -1693,7 +1872,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.progress.setRange(0, 100)
                     val = min(100, int(round(cur * 100 / tot)))
                     self.progress.setValue(val)
-                    b_pref = f"[{self._batch_done}/{self._batch_total}] " if getattr(self, "_batch_active", False) else ""; self.progress.setFormat(f"{b_pref}Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"{b_pref}Generating: step {cur} of {tot} (%p%)")
+                    tst = getattr(self, "_tile_state", None)
+                    b_pref = f"[{tst['done']}/{tst['total']}] " if (tst and tst.get("active")) else (f"[{self._batch_done}/{self._batch_total}] " if getattr(self, "_batch_active", False) else "")
+                    self.progress.setFormat(f"{b_pref}Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"{b_pref}Generating: step {cur} of {tot} (%p%)")
                     if cur >= tot:
                         self._stage = "vae"
                         self.progress.setRange(0, 0)
@@ -1716,6 +1897,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.progress.setFormat(("Готово (100%)" if get_lang() == "ru" else "Done (100%)") if exit_status == QProcess.ExitStatus.NormalExit else ("Остановлено" if get_lang() == "ru" else "Stopped"))
         self._reset_buttons()
         if exit_status == QProcess.ExitStatus.NormalExit and os.path.isfile(getattr(self, "out_path", "")):
+            tst = getattr(self, "_tile_state", None)
+            if tst and tst.get("active"):
+                if tst.get("cur"):
+                    tst["done_tiles"].append(tst["cur"])
+                QtCore.QTimer.singleShot(100, self._run_next_hd_tile)
+                return
             self._append_log("✓ Готово.")
             self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}" if get_lang() == "ru" else f"Done: {os.path.basename(self.out_path)}")
             up_src = getattr(self, "_upscale_src", None)
@@ -1790,6 +1977,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._append_log("!! Процесс завершился без создания выходного файла.")
             self._cleanup_temp_inputs()
             self._append_log(f"· Завершено (код {code}).")
+            if getattr(self, "_tile_state", None):
+                shutil.rmtree(self._tile_state.get("tmp_dir", ""), ignore_errors=True)
+                self._tile_state = None
             if getattr(self, "_batch_active", False):
                 done = getattr(self, "_batch_done", 0)
                 if hasattr(self, "batch_grid") and 0 <= done - 1 < self.batch_grid.count():
@@ -2178,12 +2368,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
         self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
         self.process.start(self.sd_cli, args)
-        if not self.process.waitForStarted(5000):
-            self._append_log("!! Не удалось запустить процесс.")
-            self.progress.setRange(0, 100)
-            self.progress.setValue(0)
-            self.progress.setFormat("Ошибка запуска" if get_lang() == "ru" else "Start failed")
-            self._reset_buttons()
         if not self.process.waitForStarted(5000):
             self._append_log("!! Не удалось запустить процесс.")
             self.progress.setRange(0, 100)
@@ -2613,6 +2797,12 @@ class MainWindow(QtWidgets.QMainWindow):
         ord_row.addWidget(b_pr_dn)
         ord_row.addWidget(b_pr_del)
         left_pr.addLayout(ord_row)
+        io_row = QtWidgets.QHBoxLayout()
+        b_pr_exp = self._btn("📤 Экспорт .json" if is_ru else "📤 Export .json")
+        b_pr_imp = self._btn("📥 Импорт .json" if is_ru else "📥 Import .json")
+        io_row.addWidget(b_pr_exp, 1)
+        io_row.addWidget(b_pr_imp, 1)
+        left_pr.addLayout(io_row)
         pr_lay.addLayout(left_pr, 2)
 
         right_pr = QtWidgets.QVBoxLayout()
@@ -2761,7 +2951,56 @@ class MainWindow(QtWidgets.QMainWindow):
         b_pr_save.clicked.connect(_pr_save_cur)
         b_pr_up.clicked.connect(lambda: _pr_move(-1))
         b_pr_dn.clicked.connect(lambda: _pr_move(1))
+        def _pr_export():
+            items = self._load_user_presets()
+            if not items:
+                QtWidgets.QMessageBox.information(dlg, APP_NAME, "Нет пользовательских пресетов для экспорта." if is_ru else "No custom presets to export.")
+                return
+            fp, _ = QtWidgets.QFileDialog.getSaveFileName(dlg, "Экспорт пресетов" if is_ru else "Export presets", os.path.join(HOME, "am_studio_presets.json"), "JSON (*.json)")
+            if fp:
+                with open(fp, "w", encoding="utf-8") as f_out:
+                    json.dump(items, f_out, ensure_ascii=False, indent=2)
+                self.statusBar().showMessage((f"Экспортировано: {len(items)} пресет(ов)" if is_ru else f"Exported {len(items)} preset(s)"), 4000)
+
+        def _pr_import():
+            fp, _ = QtWidgets.QFileDialog.getOpenFileName(dlg, "Импорт пресетов" if is_ru else "Import presets", HOME, "JSON (*.json)")
+            if not fp:
+                return
+            try:
+                with open(fp, "r", encoding="utf-8") as f_in:
+                    raw = json.load(f_in)
+                if isinstance(raw, dict):
+                    raw = [raw]
+                if not isinstance(raw, list):
+                    raise ValueError("Invalid JSON format")
+                existing = self._load_user_presets()
+                titles = {x.get("title") for x in existing}
+                added = 0
+                for item in raw:
+                    if isinstance(item, dict) and item.get("title") and item.get("prompt"):
+                        t = str(item["title"]).strip()
+                        if t in titles:
+                            t = f"{t} (imp)"
+                        existing.insert(0, {
+                            "title": t,
+                            "prompt": str(item["prompt"]).strip(),
+                            "neg": str(item.get("neg", "")).strip(),
+                            "steps": int(item.get("steps", 4)),
+                            "cfg": float(item.get("cfg", 1.0)),
+                            "strength": float(item.get("strength", 0.5)),
+                        })
+                        titles.add(t)
+                        added += 1
+                self._write_user_presets(existing)
+                self._reload_presets_combo()
+                _refill_pr_editor(0)
+                QtWidgets.QMessageBox.information(dlg, APP_NAME, (f"Импортировано пресетов: {added}" if is_ru else f"Imported presets: {added}"))
+            except Exception as exc:
+                QtWidgets.QMessageBox.warning(dlg, APP_NAME, (f"Ошибка импорта: {exc}" if is_ru else f"Import error: {exc}"))
+
         b_pr_del.clicked.connect(_pr_delete_cur)
+        b_pr_exp.clicked.connect(_pr_export)
+        b_pr_imp.clicked.connect(_pr_import)
         _refill_pr_editor(0)
         tabs.addTab(tab_pr, "★ Пресеты" if is_ru else "★ Presets")
 
@@ -2781,7 +3020,16 @@ class MainWindow(QtWidgets.QMainWindow):
 • CFG: сила следования текстовому промпту. Для Turbo / FLUX.2 / Fibo держите строго 1.0 (высокие значения дают пережжённые цвета).
 • Strength (Сила изменений, в режиме редактирования): от 0.1 до 1.0. При 0.3–0.5 бережно сохраняются черты лица и детали оригинала; при 0.7–0.85 кадр перерисовывается сильнее.
 • Seed (Зерно) и 📌: случайное число композиции. Нажмите 📌, чтобы зафиксировать удачный кадр и доработать промпт без смены ракурса.
-• Авто-апскейл 2x: автоматически увеличивает результат в 2 раза через ESRGAN после генерации."""
+• Авто-апскейл 2x: автоматически увеличивает результат в 2 раза через ESRGAN после генерации.
+
+3. НАСТРОЙКА КОМПОНЕНТОВ (ДЛЯ СТОРОННИХ МОДЕЛЕЙ)
+• VAE: декодер изображения (переводит латентное пространство нейросети в готовую картинку).
+• CLIP-L и T5-XXL / LLM: текстовые энкодеры, отвечающие за понимание вашего промпта.
+• Vision Projector (mmproj): визуальный модуль для моделей редактирования фото (Fibo 2.0 Edit, Qwen-Image-Edit).
+• Связка для FLUX.1 (в т.ч. Krea): VAE = ae.safetensors · CLIP-L = clip_l · LLM = t5xxl · Vision = Не выбрано.
+• Связка для FLUX.2 Klein: VAE = flux2-vae · LLM = Qwen3-4B / 8B · остальные = Не выбрано.
+• Связка для Fibo 2.0 Edit: VAE = flux2-vae · LLM = Qwen3VL-4B · Vision = mmproj-Qwen3VL.
+• Связка для SDXL / SD 1.5: все компоненты = Не выбрано (всё уже вшито внутрь файла модели)."""
         ) if is_ru else (
             f"""AM-Studio {APP_VERSION} — Quick Guide
 
@@ -2796,7 +3044,16 @@ Native studio for local image generation and photo restoration powered by stable
 • CFG: prompt guidance scale. Keep at 1.0 for Turbo / FLUX.2 / Fibo (higher values cause oversaturated artifacts).
 • Strength (Edit mode): 0.1–1.0. Use 0.3–0.5 to preserve original faces and fine details; 0.7–0.85 for stronger creative changes.
 • Seed & 📌: random noise seed controlling composition. Click 📌 to lock a good composition while tweaking the prompt.
-• Auto-upscale 2x: automatically upscales outputs 2x via ESRGAN after generation."""
+• Auto-upscale 2x: automatically upscales outputs 2x via ESRGAN after generation.
+
+3. COMPONENTS GUIDE (FOR CUSTOM MODELS)
+• VAE: image decoder converting latent tensors into pixels.
+• CLIP-L & T5-XXL / LLM: text encoders that interpret your prompt.
+• Vision Projector (mmproj): visual encoder required only for image-editing models (Fibo 2.0 Edit, Qwen-Image-Edit).
+• FLUX.1 (incl. Krea): VAE = ae.safetensors · CLIP-L = clip_l · LLM = t5xxl · Vision = None.
+• FLUX.2 Klein: VAE = flux2-vae · LLM = Qwen3-4B / 8B · others = None.
+• Fibo 2.0 Edit: VAE = flux2-vae · LLM = Qwen3VL-4B · Vision = mmproj-Qwen3VL.
+• SDXL / SD 1.5: set all components to None (already baked into the checkpoint)."""
         )
         tb = QtWidgets.QTextBrowser()
         tb.setOpenExternalLinks(True)
@@ -2840,8 +3097,10 @@ Native studio for local image generation and photo restoration powered by stable
 
         tabs.setCurrentIndex(max(0, min(3, int(initial_tab))))
         bot_row = QtWidgets.QHBoxLayout()
+        b_site = self._btn("🌐 amgasanov.ru", lambda: QDesktopServices.openUrl(QUrl("https://amgasanov.ru/am-studio")))
         b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff-bot/AM-Studio")))
         b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
+        bot_row.addWidget(b_site)
         bot_row.addWidget(b_gh)
         bot_row.addStretch(1)
         bot_row.addWidget(b_ok)
@@ -2974,9 +3233,10 @@ Native studio for local image generation and photo restoration powered by stable
         self._switch_language_live("en" if get_lang() == "ru" else "ru")
 
     def _set_models_dir(self, new_dir: str, lbl_widget=None) -> None:
-        global MODELS_DIR, COMPONENTS_DIR
+        global MODELS_DIR, COMPONENTS_DIR, LORAS_DIR
         MODELS_DIR = new_dir
         COMPONENTS_DIR = os.path.join(MODELS_DIR, "components")
+        LORAS_DIR = os.path.join(MODELS_DIR, "loras")
         ensure_dirs()
         _write_config({"models_dir": "" if os.path.abspath(new_dir) == os.path.abspath(DEFAULT_MODELS_DIR) else new_dir})
         if lbl_widget is not None:
