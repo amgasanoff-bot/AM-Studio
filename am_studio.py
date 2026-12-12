@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.0.1
+AM-Studio  v1.1.0
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.1.0"
 
 import json
 import urllib.request
@@ -826,6 +826,28 @@ class MainWindow(QtWidgets.QMainWindow):
         photo_row.addWidget(self.btn_batch_folder)
         photo_row.addWidget(self.btn_clear_photo)
         ev.addLayout(photo_row)
+        self.extra_refs = [None, None]
+        self.refs_bar = QtWidgets.QWidget()
+        rr = QtWidgets.QHBoxLayout(self.refs_bar)
+        rr.setContentsMargins(0, 0, 0, 0)
+        rr.setSpacing(6)
+        self._ref_btns = []
+        self._ref_clrs = []
+        for idx in range(2):
+            lbl_txt = f"+ Фото {idx+2}" if get_lang() == "ru" else f"+ Ref {idx+2}"
+            b_add = self._btn(lbl_txt, lambda _=False, i=idx: self._choose_extra_ref(i))
+            b_add.setMinimumHeight(26)
+            b_add.setStyleSheet("padding: 2px 8px; font-size: 12px;")
+            b_clr = self._btn("✕", lambda _=False, i=idx: self._clear_extra_ref(i))
+            b_clr.setFixedSize(26, 26)
+            b_clr.setStyleSheet("padding: 0px; font-size: 12px;")
+            b_clr.setVisible(False)
+            self._ref_btns.append(b_add)
+            self._ref_clrs.append(b_clr)
+            rr.addWidget(b_add, 1)
+            rr.addWidget(b_clr)
+        self.refs_bar.setVisible(False)
+        ev.addWidget(self.refs_bar)
         self.strength_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
         self.strength_slider.setRange(1, 10)
         self.strength_slider.setValue(5)
@@ -1332,6 +1354,30 @@ class MainWindow(QtWidgets.QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(MODELS_DIR))
 
     # ---------------------------------------------------------------- режим --
+    def _choose_extra_ref(self, idx: int) -> None:
+        is_ru = get_lang() == "ru"
+        start_dir = _read_config().get("last_img_dir", "") or HOME
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, f"Выберите референс-фото {idx+2}" if is_ru else f"Select reference image {idx+2}",
+            start_dir, "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)"
+        )
+        if not path or not os.path.isfile(path):
+            return
+        _write_config({"last_img_dir": os.path.dirname(path)})
+        self.extra_refs[idx] = path
+        name = os.path.basename(path)
+        short = name if len(name) <= 11 else name[:9] + "…"
+        self._ref_btns[idx].setText(f"🖼 {idx+2}: {short}")
+        self._ref_btns[idx].setToolTip(path)
+        self._ref_clrs[idx].setVisible(True)
+
+    def _clear_extra_ref(self, idx: int) -> None:
+        if hasattr(self, "extra_refs"):
+            self.extra_refs[idx] = None
+            self._ref_btns[idx].setText(f"+ Фото {idx+2}" if get_lang() == "ru" else f"+ Ref {idx+2}")
+            self._ref_btns[idx].setToolTip("")
+            self._ref_clrs[idx].setVisible(False)
+
     def clear_input_image(self) -> None:
         old_in = getattr(self, "input_image_path", None)
         self.input_image_path = None
@@ -1350,6 +1396,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "hd_tiles_chk"):
             self.hd_tiles_chk.setChecked(False)
             self.hd_tiles_chk.setVisible(False)
+        self.res_combo.setEnabled(True)
+        if hasattr(self, "refs_bar"):
+            self._clear_extra_ref(0)
+            self._clear_extra_ref(1)
+            self.refs_bar.setVisible(False)
 
     def set_mode(self, edit: bool) -> None:
         self.edit_block.setVisible(edit)
@@ -1471,6 +1522,8 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 self.hd_tiles_chk.setChecked(False)
                 self.hd_tiles_chk.setVisible(False)
+        if hasattr(self, "refs_bar"):
+            self.refs_bar.setVisible(not getattr(self, "_batch_active", False))
         self.display_image(path)
         self.center_title.setText((f"Исходное фото: {os.path.basename(path)}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}"))
         self.statusBar().showMessage((f"Исходное фото: {os.path.basename(path)}{size_hint}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}{size_hint}"))
@@ -1789,6 +1842,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if edit_mode and eff_in:
             if llm or llmvision:
                 args += ["-r", eff_in]
+                if not getattr(self, "_batch_active", False) and not getattr(self, "_tile_state", None):
+                    for rp in getattr(self, "extra_refs", []):
+                        if rp and os.path.isfile(rp):
+                            eff_r = self._prepare_edit_input(rp, max(W, H))
+                            if eff_r:
+                                args += ["-r", eff_r]
             else:
                 args += ["-i", eff_in, "--strength", f"{strength}"]
         if vae:
@@ -2045,6 +2104,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "clip": self.clip_combo.currentData(),
             "llm": self.llm_combo.currentData(),
             "llmvision": self.llmvision_combo.currentData(),
+            "lora": self.lora_combo.currentData() if hasattr(self, "lora_combo") else None,
+            "lora_w": self.lora_weight.value() if hasattr(self, "lora_weight") else 0.8,
             "auto_upscale": bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()),
         }
 
@@ -2087,6 +2148,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.last_seed = st["last_seed"]
             if hasattr(self, "btn_seed_last"):
                 self.btn_seed_last.setEnabled(True)
+        if st.get("lora") and hasattr(self, "lora_combo"):
+            lidx = self.lora_combo.findData(st["lora"])
+            if lidx >= 0:
+                self.lora_combo.setCurrentIndex(lidx)
+        if st.get("lora_w") is not None and hasattr(self, "lora_weight"):
+            self.lora_weight.setValue(float(st["lora_w"]))
         for key, attr in (("vae", "vae_combo"), ("clip", "clip_combo"), ("llm", "llm_combo"), ("llmvision", "llmvision_combo")):
             if st.get(key) and hasattr(self, attr):
                 cb = getattr(self, attr)
