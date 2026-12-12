@@ -1665,7 +1665,10 @@ class MainWindow(QtWidgets.QMainWindow):
         cfg = self.cfg_slider.value() / 10.0
         strength = self.strength_slider.value() / 10.0
 
-        if edit_mode and getattr(self, "hd_tiles_chk", None) and self.hd_tiles_chk.isVisible() and self.hd_tiles_chk.isChecked():
+        p_idx_chk = self.preset_combo.currentIndex() if hasattr(self, "preset_combo") else -1
+        all_p_chk = getattr(self, "_all_presets", [])
+        has_uncrop = bool(edit_mode and 0 <= p_idx_chk < len(all_p_chk) and all_p_chk[p_idx_chk].get("uncrop"))
+        if edit_mode and not has_uncrop and getattr(self, "hd_tiles_chk", None) and self.hd_tiles_chk.isVisible() and self.hd_tiles_chk.isChecked():
             self._start_hd_tiled_restore(self.input_image_path, model, prompt, steps, cfg, strength)
             return
 
@@ -1821,6 +1824,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.progress.setFormat("HD по фрагментам готово (100%)" if get_lang() == "ru" else "HD tiled done (100%)")
         finally:
             shutil.rmtree(st.get("tmp_dir", ""), ignore_errors=True)
+            self._cleanup_temp_inputs()
 
     def _use_last_seed(self) -> None:
         if getattr(self, "last_seed", None) is not None and hasattr(self, "seed_spin"):
@@ -2026,6 +2030,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
 
     def _on_error(self, err) -> None:
+        if getattr(self, "_tile_state", None):
+            shutil.rmtree(self._tile_state.get("tmp_dir", ""), ignore_errors=True)
+            self._tile_state = None
         self._cleanup_temp_inputs()
         if getattr(self, "_batch_active", False):
             QtCore.QTimer.singleShot(150, self._run_next_batch_item)
@@ -2171,6 +2178,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "model": self.model_combo.currentData(),
             "preset": self.preset_combo.currentText() if hasattr(self, "preset_combo") else "",
             "prompt": self.prompt_edit.toPlainText(),
+            "prompt_h": self.prompt_edit.height(),
             "neg_prompt": self.neg_prompt_edit.text(),
             "res_idx": self.res_combo.currentIndex(),
             "res_wh": self.res_combo.currentData(),
@@ -2206,6 +2214,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.preset_combo.setCurrentIndex(pidx)
                 self.preset_combo.blockSignals(False)
         self.prompt_edit.setPlainText(st.get("prompt", ""))
+        if st.get("prompt_h"):
+            self.prompt_edit.setFixedHeight(max(60, min(380, int(st["prompt_h"]))))
         self.neg_prompt_edit.setText(st.get("neg_prompt", ""))
         res_wh = st.get("res_wh")
         matched_res = False
