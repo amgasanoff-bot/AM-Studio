@@ -240,7 +240,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.1"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.2"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
