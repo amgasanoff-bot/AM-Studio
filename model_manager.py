@@ -84,6 +84,46 @@ MODEL_CATALOG = [
         ],
     },
     {
+        "title_ru": "FLUX.3 Image Klein 5.6B (Q4_K · 8 ГБ VRAM · Текст и Фото)",
+        "title_en": "FLUX.3 Image Klein 5.6B (Q4_K · 8 GB VRAM · Text & Photo)",
+        "desc_ru": "Новейшая модель BFL (16 шагов, CFG 1.0): генерация по тексту и редактирование по нескольким фото. Для карт от 8 ГБ.",
+        "desc_en": "Latest BFL model (16 steps, CFG 1.0): text-to-image & multi-reference photo editing. For 8+ GB GPUs.",
+        "size_ru": "~6.7 ГБ", "size_en": "~6.7 GB",
+        "main_file": "flux3-image-klein-Q4_K.gguf",
+        "files": [
+            ("models", "flux3-image-klein-Q4_K.gguf", f"{HF}/leejet/flux-3-image-klein-GGUF/resolve/main/flux3-image-klein-Q4_K.gguf"),
+            ("components", "Qwen3VL-4B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf"),
+            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+    },
+    {
+        "title_ru": "Qwen-Image 2.1 7B (Q4_K · 10–12 ГБ VRAM · Текст и Фото)",
+        "title_en": "Qwen-Image 2.1 7B (Q4_K · 10–12 GB VRAM · Text & Photo)",
+        "desc_ru": "Новое поколение модели от Alibaba (20 шагов, CFG 1.0–2.5): генерация и редактирование фото. Для карт 10–12 ГБ.",
+        "desc_en": "Next-gen Alibaba model (20 steps, CFG 1.0–2.5): image generation & editing. For 10–12 GB GPUs.",
+        "size_ru": "~10.8 ГБ", "size_en": "~10.8 GB",
+        "main_file": "qwen_image_2.1-Q4_K.gguf",
+        "files": [
+            ("models", "qwen_image_2.1-Q4_K.gguf", f"{HF}/leejet/Qwen-Image-2.1-GGUF/resolve/main/qwen_image_2.1-Q4_K.gguf"),
+            ("components", "Qwen3VL-8B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf"),
+            ("components", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", f"{HF}/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"),
+            ("components", "qwen_image_2.1_vae_bf16.safetensors", f"{HF}/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors"),
+        ],
+    },
+    {
+        "title_ru": "Z-Image-Turbo 6B (Q4_K · 4–6 ГБ VRAM · Только текст)",
+        "title_en": "Z-Image-Turbo 6B (Q4_K · 4–6 GB VRAM · Text-to-Image)",
+        "desc_ru": "Сверхбыстрая фотореалистичная модель для слабых видеокарт (8 шагов, CFG 1.0). Работает даже на 4 ГБ VRAM.",
+        "desc_en": "Ultra-fast photorealistic model for low-VRAM GPUs (8 steps, CFG 1.0). Runs even on 4 GB VRAM.",
+        "size_ru": "~6.6 ГБ", "size_en": "~6.6 GB",
+        "main_file": "z_image_turbo-Q4_K.gguf",
+        "files": [
+            ("models", "z_image_turbo-Q4_K.gguf", f"{HF}/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf"),
+            ("components", "Qwen3-4B-Q4_K_M.gguf", f"{HF}/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"),
+            ("components", "ae.safetensors", f"{HF}/ffxvs/vae-flux/resolve/main/ae.safetensors"),
+        ],
+    },
+    {
         "title_ru": "SDXL-Turbo 1.0 (fp16 · 6–8 ГБ VRAM · Только текст / img2img)",
         "title_en": "SDXL-Turbo 1.0 (fp16 · 6–8 GB VRAM · Text / img2img)",
         "desc_ru": "Сверхбыстрая генерация за 4 шага (CFG 1.0–1.5) с поддержкой негативного промпта. Для карт от 6 ГБ.",
@@ -200,7 +240,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.0"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.1"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()

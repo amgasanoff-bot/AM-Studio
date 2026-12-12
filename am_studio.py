@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.0
+AM-Studio  v1.1.1
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 import json
 import urllib.request
@@ -634,12 +634,22 @@ class MainWindow(QtWidgets.QMainWindow):
             pick(self.vae_combo, "flux2")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
             pick(self.llmvision_combo, "mmproj")
+        elif "flux3" in model_name or "flux-3" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3vl-4b", "mmproj")
+        elif "z_image" in model_name or "z-image" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "ae.safetensors")
+            pick(self.llm_combo, "qwen3-4b")
         elif "qwen" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
             pick(self.vae_combo, "qwen")
-            pick(self.llm_combo, "qwen", "mmproj")
-            pick(self.llmvision_combo, "mmproj")
+            pick(self.llm_combo, "qwen3vl-8b", "mmproj")
+            pick(self.llmvision_combo, "mmproj-qwen3vl-8b")
         elif "ideogram" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
@@ -649,7 +659,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
-        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name) or ("ideogram" in model_name)
+        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name) or ("ideogram" in model_name) or ("z_image" in model_name) or ("z-image" in model_name)
         if hasattr(self, "neg_block"):
             self.neg_block.setVisible(not is_modern)
         if hasattr(self, "strength_widget"):
@@ -907,12 +917,45 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_save_preset.setStyleSheet("padding: 2px 8px; font-size: 12px;")
         p_hdr.addWidget(self.btn_save_preset)
         v.addLayout(p_hdr)
+        class _PromptResizeGrip(QtWidgets.QWidget):
+            def __init__(self_, target: QtWidgets.QTextEdit):
+                super().__init__()
+                self_._target = target
+                self_._drag_y = None
+                self_._start_h = 84
+                self_.setFixedHeight(9)
+                self_.setCursor(Qt.CursorShape.SizeVerCursor)
+                self_.setToolTip("Потяните вверх или вниз, чтобы изменить высоту поля промпта" if get_lang() == "ru" else "Drag up or down to resize prompt box")
+            def paintEvent(self_, ev):
+                p = QtGui.QPainter(self_)
+                cx = self_.width() // 2 - 11
+                for i in range(6):
+                    p.fillRect(cx + i * 4, 2, 2, 2, QtGui.QColor("#8a8f99"))
+            def mousePressEvent(self_, ev):
+                if ev.button() == Qt.MouseButton.LeftButton:
+                    self_._drag_y = ev.globalPosition().y()
+                    self_._start_h = self_._target.height()
+                    ev.accept()
+            def mouseMoveEvent(self_, ev):
+                if self_._drag_y is not None:
+                    nh = max(60, min(380, int(self_._start_h + ev.globalPosition().y() - self_._drag_y)))
+                    self_._target.setFixedHeight(nh)
+                    ev.accept()
+            def mouseReleaseEvent(self_, ev):
+                self_._drag_y = None
+                ev.accept()
+
         self.prompt_edit = QtWidgets.QTextEdit()
         self.prompt_edit.setAcceptRichText(False)
         self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
-        self.prompt_edit.setMinimumHeight(54)
-        self.prompt_edit.setMaximumHeight(96)
-        v.addWidget(self.prompt_edit)
+        self.prompt_edit.setFixedHeight(84)
+        p_wrap = QtWidgets.QWidget()
+        pw_l = QtWidgets.QVBoxLayout(p_wrap)
+        pw_l.setContentsMargins(0, 0, 0, 0)
+        pw_l.setSpacing(0)
+        pw_l.addWidget(self.prompt_edit)
+        pw_l.addWidget(_PromptResizeGrip(self.prompt_edit))
+        v.addWidget(p_wrap)
 
         self.neg_block = QtWidgets.QWidget()
         nv = QtWidgets.QVBoxLayout(self.neg_block)
@@ -1427,6 +1470,35 @@ class MainWindow(QtWidgets.QMainWindow):
             qs.setValue("last_input_dir", os.path.dirname(path))
             self._set_input_image(path)
 
+    def _make_uncrop_temp(self, src: str, mode: str) -> tuple[str, int, int]:
+        import tempfile
+        from PIL import Image, ImageOps
+        pad = {"sides": (0.25, 0.25, 0.0, 0.0), "vertical": (0.0, 0.0, 0.25, 0.25), "all": (0.20, 0.20, 0.20, 0.20)}.get(mode, (0.25, 0.25, 0.0, 0.0))
+        im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+        w, h = im.size
+        dl, dr, dt, db = int(round(w * pad[0])), int(round(w * pad[1])), int(round(h * pad[2])), int(round(h * pad[3]))
+        nw, nh = w + dl + dr, h + dt + db
+        from PIL import ImageFilter
+        tile = Image.new("RGB", (w * 3, h * 3))
+        for gx in range(3):
+            for gy in range(3):
+                part = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if gx % 2 == 1 else im
+                if gy % 2 == 1:
+                    part = part.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                tile.paste(part, (gx * w, gy * h))
+        bg = tile.crop((w - dl, h - dt, w + w + dr, h + h + db)).filter(ImageFilter.GaussianBlur(radius=42))
+        bg.paste(im, (dl, dt))
+        tmp_dir = tempfile.gettempdir() if (not src.isascii() and tempfile.gettempdir().isascii()) else AM_DIR
+        os.makedirs(tmp_dir, exist_ok=True)
+        fd, tmp_p = tempfile.mkstemp(prefix="am_uncrop_", suffix=".png", dir=tmp_dir)
+        os.close(fd)
+        bg.save(tmp_p, "PNG")
+        self._temp_input_files = getattr(self, "_temp_input_files", []) + [tmp_p]
+        scale = 1024.0 / max(nw, nh)
+        tw = max(256, int(round((nw * scale) / 64.0)) * 64)
+        th = max(256, int(round((nh * scale) / 64.0)) * 64)
+        return tmp_p, tw, th
+
     def rotate_current_view(self, angle: int) -> None:
         cur = getattr(self, "current_image_path", None)
         if cur and self.input_image_path and os.path.abspath(cur) == os.path.abspath(self.input_image_path):
@@ -1610,7 +1682,14 @@ class MainWindow(QtWidgets.QMainWindow):
             "strength": strength,
             "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
         }
-        edit_input = self._prepare_edit_input(self.input_image_path, max(W, H, 1536)) if (edit_mode and self.input_image_path) else self.input_image_path
+        src_for_edit = self.input_image_path
+        p_idx = self.preset_combo.currentIndex() if hasattr(self, "preset_combo") else -1
+        all_p = getattr(self, "_all_presets", [])
+        uncrop_mode = all_p[p_idx].get("uncrop") if (edit_mode and 0 <= p_idx < len(all_p)) else None
+        if uncrop_mode and src_for_edit:
+            src_for_edit, W, H = self._make_uncrop_temp(src_for_edit, uncrop_mode)
+            self._pending_hist["width"], self._pending_hist["height"] = W, H
+        edit_input = self._prepare_edit_input(src_for_edit, max(W, H, 1536)) if (edit_mode and src_for_edit) else src_for_edit
         args = self._build_args(model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input)
         self.statusBar().showMessage(" ".join([self.sd_cli] + args))
 
