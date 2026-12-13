@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.2
+AM-Studio  v1.1.3
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 
 import json
 import urllib.request
@@ -1740,6 +1740,9 @@ class MainWindow(QtWidgets.QMainWindow):
         w, h = img.width(), img.height()
         grid = self._compute_tile_grid(w, h)
         tmp_dir = tempfile.mkdtemp(prefix="am_tiles_")
+        ctx_f = os.path.join(tmp_dir, "context.png")
+        ctx_img = img.scaled(1024, 1024, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        ctx_img.save(ctx_f, "PNG")
         seed = self.seed_spin.value() if (hasattr(self, "seed_spin") and self.seed_spin.value() >= 0) else random.randint(1, 2147483647)
         queue = []
         for idx, (x, y, tw, th) in enumerate(grid):
@@ -1749,7 +1752,7 @@ class MainWindow(QtWidgets.QMainWindow):
             crop.save(in_f, "PNG")
             queue.append({"idx": idx, "x": x, "y": y, "w": tw, "h": th, "in": in_f, "out": out_f})
         self._tile_state = {
-            "active": True, "tmp_dir": tmp_dir, "src": src_path, "W": w, "H": h,
+            "active": True, "tmp_dir": tmp_dir, "ctx": ctx_f, "src": src_path, "W": w, "H": h,
             "total": len(queue), "done": 0, "queue": queue, "done_tiles": [],
             "model": model, "prompt": prompt, "steps": steps, "cfg": cfg, "strength": strength, "seed": seed,
             "final_out": ts_filename("am_hd"),
@@ -1767,6 +1770,9 @@ class MainWindow(QtWidgets.QMainWindow):
         st["done"] += 1
         self.out_path = t["out"]
         args = self._build_args(st["model"], st["prompt"], t["w"], t["h"], st["steps"], st["cfg"], True, st["strength"], t["in"])
+        if "-r" in args and st.get("ctx") and os.path.isfile(st["ctx"]):
+            r_pos = args.index("-r") + 2
+            args[r_pos:r_pos] = ["-r", st["ctx"]]
         if "--seed" in args:
             args[args.index("--seed") + 1] = str(st["seed"])
         self.log_view.clear()
@@ -1789,29 +1795,67 @@ class MainWindow(QtWidgets.QMainWindow):
             tiles = st.get("done_tiles", [])
             if tiles:
                 from PIL import Image, ImageDraw
+                try:
+                    import numpy as np
+                except ImportError:
+                    np = None
+                if np is None:
+                    W, H = st["W"], st["H"]
+                    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                    ov = 192
+                    for t in tiles:
+                        if not os.path.isfile(t["out"]):
+                            continue
+                        im = Image.open(t["out"]).convert("RGBA")
+                        if im.size != (t["w"], t["h"]):
+                            im = im.resize((t["w"], t["h"]), Image.Resampling.LANCZOS)
+                        mask = Image.new("L", (t["w"], t["h"]), 255)
+                        drw = ImageDraw.Draw(mask)
+                        if t["x"] > 0:
+                            for i in range(min(ov, t["w"])):
+                                drw.line([(i, 0), (i, t["h"])], fill=int(255 * i / ov))
+                        if t["y"] > 0:
+                            for j in range(min(ov, t["h"])):
+                                a_y = int(255 * j / ov)
+                                row = mask.crop((0, j, t["w"], j + 1)).point(lambda p, ay=a_y: min(p, ay))
+                                mask.paste(row, (0, j))
+                        im.putalpha(mask)
+                        canvas.alpha_composite(im, (t["x"], t["y"]))
+                    canvas.convert("RGB").save(st["final_out"], "PNG")
+                    tiles = []
+            if tiles:
                 W, H = st["W"], st["H"]
-                canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                acc = np.zeros((H, W, 3), dtype=np.float32)
+                wsum = np.zeros((H, W, 1), dtype=np.float32)
                 ov = 192
                 for t in tiles:
                     if not os.path.isfile(t["out"]):
                         continue
-                    im = Image.open(t["out"]).convert("RGBA")
+                    im = Image.open(t["out"]).convert("RGB")
                     if im.size != (t["w"], t["h"]):
                         im = im.resize((t["w"], t["h"]), Image.Resampling.LANCZOS)
-                    mask = Image.new("L", (t["w"], t["h"]), 255)
-                    drw = ImageDraw.Draw(mask)
+                    arr = np.asarray(im, dtype=np.float32)
+                    wx = np.ones(t["w"], dtype=np.float32)
+                    wy = np.ones(t["h"], dtype=np.float32)
                     if t["x"] > 0:
-                        for i in range(min(ov, t["w"])):
-                            drw.line([(i, 0), (i, t["h"])], fill=int(255 * i / ov))
+                        k = min(ov, t["w"])
+                        wx[:k] = np.minimum(wx[:k], np.linspace(0.02, 1.0, k))
+                    if t["x"] + t["w"] < W:
+                        k = min(ov, t["w"])
+                        wx[-k:] = np.minimum(wx[-k:], np.linspace(1.0, 0.02, k))
                     if t["y"] > 0:
-                        for j in range(min(ov, t["h"])):
-                            a_y = int(255 * j / ov)
-                            row = mask.crop((0, j, t["w"], j + 1)).point(lambda p, ay=a_y: min(p, ay))
-                            mask.paste(row, (0, j))
-                    im.putalpha(mask)
-                    canvas.alpha_composite(im, (t["x"], t["y"]))
+                        k = min(ov, t["h"])
+                        wy[:k] = np.minimum(wy[:k], np.linspace(0.02, 1.0, k))
+                    if t["y"] + t["h"] < H:
+                        k = min(ov, t["h"])
+                        wy[-k:] = np.minimum(wy[-k:], np.linspace(1.0, 0.02, k))
+                    w2d = (wy[:, None] * wx[None, :])[:, :, None]
+                    y0, y1, x0, x1 = t["y"], t["y"] + t["h"], t["x"], t["x"] + t["w"]
+                    acc[y0:y1, x0:x1] += arr * w2d
+                    wsum[y0:y1, x0:x1] += w2d
+                out_arr = np.clip(acc / np.maximum(wsum, 1e-5), 0, 255).astype(np.uint8)
                 final_out = st["final_out"]
-                canvas.convert("RGB").save(final_out, "PNG")
+                Image.fromarray(out_arr).save(final_out, "PNG")
                 self._save_history_record(final_out, {
                     "mode": "edit", "model": os.path.basename(st["model"]), "prompt": st["prompt"],
                     "neg_prompt": self.neg_prompt_edit.text().strip(), "width": W, "height": H,
