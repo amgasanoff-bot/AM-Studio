@@ -240,7 +240,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.3"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.4"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
@@ -254,7 +254,7 @@ class ModelDownloadWorker(QtCore.QThread):
                             spd = (done / 1048576) / max(0.1, time.time() - t0)
                             pct = int(done * 100 / tot) if tot > 0 else 0
                             self.progress_changed.emit(pct, f"[{idx}/{len(files)}] {fname}: {done/1048576:.0f}/{tot/1048576:.0f} {mb_u} ({spd:.1f} {spd_u})")
-                if self._cancelled or os.path.getsize(part) < 1048576:
+                if self._cancelled or os.path.getsize(part) < 1048576 or (tot > 0 and done < tot):
                     if os.path.exists(part):
                         os.remove(part)
                     self.failed.emit(tr("mm_dl_cancelled") if self._cancelled else tr("mm_dl_broken"))

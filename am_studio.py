@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.3
+AM-Studio  v1.1.4
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.4"
 
 import json
 import urllib.request
@@ -1275,6 +1275,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._copy_sc.setContext(Qt.ShortcutContext.WindowShortcut)
         self._copy_sc.activated.connect(self._on_copy_shortcut)
 
+        for seq in ("Ctrl+Return", "Ctrl+Enter"):
+            sc = QtGui.QShortcut(QtGui.QKeySequence(seq), self)
+            sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            sc.activated.connect(lambda: self.generate_btn.isEnabled() and self.on_generate())
+
+        self._save_sc = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Save, self)
+        self._save_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._save_sc.activated.connect(lambda: self.save_btn.isEnabled() and self.save_as())
+
         for b in (self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
                   self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn):
             b.setMinimumHeight(30)
@@ -1770,9 +1779,7 @@ class MainWindow(QtWidgets.QMainWindow):
         st["done"] += 1
         self.out_path = t["out"]
         args = self._build_args(st["model"], st["prompt"], t["w"], t["h"], st["steps"], st["cfg"], True, st["strength"], t["in"])
-        if "-r" in args and st.get("ctx") and os.path.isfile(st["ctx"]):
-            r_pos = args.index("-r") + 2
-            args[r_pos:r_pos] = ["-r", st["ctx"]]
+
         if "--seed" in args:
             args[args.index("--seed") + 1] = str(st["seed"])
         self.log_view.clear()
@@ -1794,68 +1801,57 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             tiles = st.get("done_tiles", [])
             if tiles:
-                from PIL import Image, ImageDraw
-                try:
-                    import numpy as np
-                except ImportError:
-                    np = None
-                if np is None:
-                    W, H = st["W"], st["H"]
-                    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                    ov = 192
-                    for t in tiles:
-                        if not os.path.isfile(t["out"]):
-                            continue
-                        im = Image.open(t["out"]).convert("RGBA")
-                        if im.size != (t["w"], t["h"]):
-                            im = im.resize((t["w"], t["h"]), Image.Resampling.LANCZOS)
-                        mask = Image.new("L", (t["w"], t["h"]), 255)
-                        drw = ImageDraw.Draw(mask)
-                        if t["x"] > 0:
-                            for i in range(min(ov, t["w"])):
-                                drw.line([(i, 0), (i, t["h"])], fill=int(255 * i / ov))
-                        if t["y"] > 0:
-                            for j in range(min(ov, t["h"])):
-                                a_y = int(255 * j / ov)
-                                row = mask.crop((0, j, t["w"], j + 1)).point(lambda p, ay=a_y: min(p, ay))
-                                mask.paste(row, (0, j))
-                        im.putalpha(mask)
-                        canvas.alpha_composite(im, (t["x"], t["y"]))
-                    canvas.convert("RGB").save(st["final_out"], "PNG")
-                    tiles = []
-            if tiles:
+                from PIL import Image
                 W, H = st["W"], st["H"]
-                acc = np.zeros((H, W, 3), dtype=np.float32)
-                wsum = np.zeros((H, W, 1), dtype=np.float32)
                 ov = 192
+                num = Image.new("F", (W * 3, H), 0.0)
+                den = Image.new("F", (W, H), 0.0)
                 for t in tiles:
                     if not os.path.isfile(t["out"]):
                         continue
                     im = Image.open(t["out"]).convert("RGB")
-                    if im.size != (t["w"], t["h"]):
-                        im = im.resize((t["w"], t["h"]), Image.Resampling.LANCZOS)
-                    arr = np.asarray(im, dtype=np.float32)
-                    wx = np.ones(t["w"], dtype=np.float32)
-                    wy = np.ones(t["h"], dtype=np.float32)
+                    tw, th = t["w"], t["h"]
+                    if im.size != (tw, th):
+                        im = im.resize((tw, th), Image.Resampling.LANCZOS)
+                    wx = [1.0] * tw
+                    wy = [1.0] * th
                     if t["x"] > 0:
-                        k = min(ov, t["w"])
-                        wx[:k] = np.minimum(wx[:k], np.linspace(0.02, 1.0, k))
-                    if t["x"] + t["w"] < W:
-                        k = min(ov, t["w"])
-                        wx[-k:] = np.minimum(wx[-k:], np.linspace(1.0, 0.02, k))
+                        k = min(ov, tw)
+                        for i in range(k):
+                            wx[i] = min(wx[i], 0.02 + 0.98 * i / max(1, k - 1))
+                    if t["x"] + tw < W:
+                        k = min(ov, tw)
+                        for i in range(k):
+                            wx[tw - 1 - i] = min(wx[tw - 1 - i], 0.02 + 0.98 * i / max(1, k - 1))
                     if t["y"] > 0:
-                        k = min(ov, t["h"])
-                        wy[:k] = np.minimum(wy[:k], np.linspace(0.02, 1.0, k))
-                    if t["y"] + t["h"] < H:
-                        k = min(ov, t["h"])
-                        wy[-k:] = np.minimum(wy[-k:], np.linspace(1.0, 0.02, k))
-                    w2d = (wy[:, None] * wx[None, :])[:, :, None]
-                    y0, y1, x0, x1 = t["y"], t["y"] + t["h"], t["x"], t["x"] + t["w"]
-                    acc[y0:y1, x0:x1] += arr * w2d
-                    wsum[y0:y1, x0:x1] += w2d
-                out_arr = np.clip(acc / np.maximum(wsum, 1e-5), 0, 255).astype(np.uint8)
+                        k = min(ov, th)
+                        for j in range(k):
+                            wy[j] = min(wy[j], 0.02 + 0.98 * j / max(1, k - 1))
+                    if t["y"] + th < H:
+                        k = min(ov, th)
+                        for j in range(k):
+                            wy[th - 1 - j] = min(wy[th - 1 - j], 0.02 + 0.98 * j / max(1, k - 1))
+                    w_bytes = bytes(int(round(wy[y] * wx[x] * 255)) for y in range(th) for x in range(tw))
+                    w_img = Image.frombytes("L", (tw, th), w_bytes).convert("F")
+                    w_norm = w_img.point(lambda v: v / 255.0)
+                    r_ch, g_ch, b_ch = [c.convert("F") for c in im.split()]
+                    from PIL import ImageChops
+                    for ch_i, ch in enumerate((r_ch, g_ch, b_ch)):
+                        weighted = ImageChops.multiply(ch, w_norm)
+                        cur = num.crop((t["x"] + ch_i * W, t["y"], t["x"] + ch_i * W + tw, t["y"] + th))
+                        num.paste(ImageChops.add(cur, weighted), (t["x"] + ch_i * W, t["y"]))
+                    cur_d = den.crop((t["x"], t["y"], t["x"] + tw, t["y"] + th))
+                    den.paste(ImageChops.add(cur_d, w_norm), (t["x"], t["y"]))
+                den_safe = den.point(lambda v: v if v > 1e-4 else 1.0)
+                out_chs = []
+                for ch_i in range(3):
+                    plane = num.crop((ch_i * W, 0, (ch_i + 1) * W, H))
+                    px_p = list(plane.getdata())
+                    px_d = list(den_safe.getdata())
+                    out_bytes = bytes(max(0, min(255, int(round(a / b)))) for a, b in zip(px_p, px_d))
+                    out_chs.append(Image.frombytes("L", (W, H), out_bytes))
                 final_out = st["final_out"]
-                Image.fromarray(out_arr).save(final_out, "PNG")
+                Image.merge("RGB", out_chs).save(final_out, "PNG")
                 self._save_history_record(final_out, {
                     "mode": "edit", "model": os.path.basename(st["model"]), "prompt": st["prompt"],
                     "neg_prompt": self.neg_prompt_edit.text().strip(), "width": W, "height": H,
@@ -2096,7 +2092,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if tst and tst.get("active"):
                 if tst.get("cur"):
                     tst["done_tiles"].append(tst["cur"])
-                QtCore.QTimer.singleShot(100, self._run_next_hd_tile)
+                QtCore.QTimer.singleShot(300, self._run_next_hd_tile)
                 return
             self._append_log("✓ Готово.")
             self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}" if get_lang() == "ru" else f"Done: {os.path.basename(self.out_path)}")
@@ -2158,7 +2154,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.progress.setValue(0)
                 log_low = self.log_view.toPlainText().lower()
                 is_ru = get_lang() == "ru"
-                if "cannot identify model family" in log_low:
+                if "extends beyond its model file" in log_low or "cannot read model family" in log_low:
+                    err_msg = "Файл модели повреждён или недокачан — удалите его и скачайте заново" if is_ru else "Model file corrupted or incomplete — delete and re-download it"
+                elif "cannot identify model family" in log_low:
                     err_msg = "Неизвестная архитектура GGUF (проверьте имя/компоненты)" if is_ru else "Unknown GGUF family (check name/components)"
                 elif "erroroutofdevicememory" in log_low:
                     err_msg = "Лимит VRAM Vulkan — выберите 768×768 / 512×512 или CPU в ⚙" if is_ru else "Vulkan VRAM limit — use 768×768 / 512×512 or CPU in ⚙"
@@ -2626,18 +2624,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.upscale_2x_btn.setEnabled(False)
             self.upscale_4x_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
-
-        self._cleanup_process()
-        self.process = QProcess(self)
-        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.process.readyRead.connect(self._read_output)
-        self.process.finished.connect(self._on_finished)
-        self.process.errorOccurred.connect(self._on_error)
-        if _load_device() == "cpu":
-            args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
-            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
-        self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
-        self.process.start(self.sd_cli, args)
+        self._start_sd_process(args)
 
     def _load_bounded_pixmap(self, path: str, max_dim: int = 2048) -> QPixmap:
         reader = QtGui.QImageReader(path)
