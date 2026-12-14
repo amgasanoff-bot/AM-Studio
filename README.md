@@ -13,26 +13,13 @@
 
 ---
 
-## Key Features (`v1.1.6`)
-
-* **Unified Studio Hub:**
-  * Settings, Model Manager, Presets, and Help are integrated into a single streamlined workspace window.
-* **Built-in Model Manager (1-Click Download):**
-  * Download ready-to-use quantized GGUF builds right inside the app (`Fibo 2.0 Edit Turbo`, `FLUX.2 Klein 4B / 9B`, `FLUX.1`, `SD3`, `SDXL`) along with required encoders (`Qwen3`, `CLIP-L`, `T5-XXL`), `VAE` files, and ESRGAN upscalers (`Sber Real-ESRGAN x4`, `Real-ESRGAN x4+`, `4x-UltraSharp`).
-  * Displays installed status (`● INSTALLED`), VRAM recommendations, custom model storage folder selection, and safe deletion.
-* **Text-to-Image, Photo Restoration & Colorization:**
-  * Supports both **Text to Image** and instruction-based **Photo Editing / Restoration** (`--ref-image`).
-  * Built-in and custom presets (`presets.json`) for B&W photo restoration, scratch/dust removal, colorization, denoising, and retouching.
-* **Interactive Before / After Slider (`◫`) & History:**
-  * Compare the original photo and processed result in real time directly on the canvas, copy to clipboard (`Ctrl+C`), and restore full generation parameters from history (`history.json`).
-* **Batch Folder Processing (`Batch…`):**
-  * Process entire folders of images (including `TIFF`) with automatic aspect-ratio detection, live per-file progress, and optional automatic `2x` upscaling.
-* **Native 2x / 4x AI Upscaler & OOM Protection:**
-  * Tiled ESRGAN upscaling with `--vae-tiling` and automatic smart downscaling of oversized inputs to prevent VRAM exhaustion (`ErrorDeviceLost`).
-* **Bilingual UI (`EN` / `RU`) & Themes:**
-  * Instant `EN / RU` language toggle and 3 built-in themes (Dark, Neutral Graphite, Light).
-
----
+## Key Features (v1.1.6)
+- **3-Mode Workspace (`Create` · `Edit` · `Upscale`):** Clean single-window layout that automatically hides irrelevant controls for text generation, photo editing, or standalone `2x` / `4x` upscaling.
+- **Built-in Model Manager (1-Click Download):** Download ready-to-use quantized GGUF builds inside the app (**Fibo 2.0 Edit Turbo**, **FLUX.2 Klein 4B / 9B**, **FLUX.3 Klein 5.6B**, **MiniMax-H3-Image**, **Krea 2 Turbo**, **Iris-3B Turbo**, **Ideogram 4.6**, **Z-Image-Turbo**, **Qwen-Image Edit**) along with required encoders, VAE files, and ESRGAN upscalers (**Sber Real-ESRGAN x4**, **Real-ESRGAN x4+**, **4x-UltraSharp**).
+- **Photo Restoration, Multi-Reference & Uncrop:** Built-in and custom presets (`presets.json`) for B&W restoration, scratch/dust removal, colorization, object removal, outpainting (**Uncrop**), **LoRA** support, and up to **3 reference images**.
+- **HD Tiled Restore (`🧩`) & Retouching Tools:** Process high-resolution scans at full native resolution in overlapping tiles with seamless 4-sided blending; inspect and refine results with the **Before / After Slider (`◫`)**, **Changes Overlay (`◈`)**, and **Restore Brush (`🖌`)** with undo.
+- **Batch Folder Processing (`Batch…`):** Process entire folders of images (including `TIFF`) for preset restoration or `2x` / `4x` upscaling with automatic aspect-ratio detection.
+- **Instant Live Bilingual UI (`EN ↔ RU`) & Themes:** Zero-reload live language switching, keyboard shortcuts (`Ctrl+Enter`, `Ctrl+S`, `Ctrl+C`), generation history (`history.json`), and 3 built-in themes (Dark, Neutral Graphite, Light).
 
 ## Quick Installation
 
