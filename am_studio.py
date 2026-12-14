@@ -4,7 +4,7 @@ from model_manager import ModelManagerDialog
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.4
+AM-Studio  v1.1.5
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +37,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 
 import json
 import urllib.request
@@ -1804,8 +1804,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 from PIL import Image
                 W, H = st["W"], st["H"]
                 ov = 192
-                num = Image.new("F", (W * 3, H), 0.0)
-                den = Image.new("F", (W, H), 0.0)
+                acc_r = [0.0] * (W * H)
+                acc_g = [0.0] * (W * H)
+                acc_b = [0.0] * (W * H)
+                acc_w = [0.0] * (W * H)
                 for t in tiles:
                     if not os.path.isfile(t["out"]):
                         continue
@@ -1831,27 +1833,36 @@ class MainWindow(QtWidgets.QMainWindow):
                         k = min(ov, th)
                         for j in range(k):
                             wy[th - 1 - j] = min(wy[th - 1 - j], 0.02 + 0.98 * j / max(1, k - 1))
-                    w_bytes = bytes(int(round(wy[y] * wx[x] * 255)) for y in range(th) for x in range(tw))
-                    w_img = Image.frombytes("L", (tw, th), w_bytes).convert("F")
-                    w_norm = w_img.point(lambda v: v / 255.0)
-                    r_ch, g_ch, b_ch = [c.convert("F") for c in im.split()]
-                    from PIL import ImageChops
-                    for ch_i, ch in enumerate((r_ch, g_ch, b_ch)):
-                        weighted = ImageChops.multiply(ch, w_norm)
-                        cur = num.crop((t["x"] + ch_i * W, t["y"], t["x"] + ch_i * W + tw, t["y"] + th))
-                        num.paste(ImageChops.add(cur, weighted), (t["x"] + ch_i * W, t["y"]))
-                    cur_d = den.crop((t["x"], t["y"], t["x"] + tw, t["y"] + th))
-                    den.paste(ImageChops.add(cur_d, w_norm), (t["x"], t["y"]))
-                den_safe = den.point(lambda v: v if v > 1e-4 else 1.0)
-                out_chs = []
-                for ch_i in range(3):
-                    plane = num.crop((ch_i * W, 0, (ch_i + 1) * W, H))
-                    px_p = list(plane.getdata())
-                    px_d = list(den_safe.getdata())
-                    out_bytes = bytes(max(0, min(255, int(round(a / b)))) for a, b in zip(px_p, px_d))
-                    out_chs.append(Image.frombytes("L", (W, H), out_bytes))
+                    px = list(im.getdata())
+                    tx, ty = t["x"], t["y"]
+                    idx_t = 0
+                    for j in range(th):
+                        wy_j = wy[j]
+                        row_off = (ty + j) * W + tx
+                        for i in range(tw):
+                            w_val = wy_j * wx[i]
+                            r, g, b = px[idx_t]
+                            idx_t += 1
+                            dst = row_off + i
+                            acc_r[dst] += r * w_val
+                            acc_g[dst] += g * w_val
+                            acc_b[dst] += b * w_val
+                            acc_w[dst] += w_val
+                out_px = []
+                for idx_p in range(W * H):
+                    w_tot = acc_w[idx_p]
+                    if w_tot > 1e-5:
+                        out_px.append((
+                            max(0, min(255, int(round(acc_r[idx_p] / w_tot)))),
+                            max(0, min(255, int(round(acc_g[idx_p] / w_tot)))),
+                            max(0, min(255, int(round(acc_b[idx_p] / w_tot)))),
+                        ))
+                    else:
+                        out_px.append((0, 0, 0))
                 final_out = st["final_out"]
-                Image.merge("RGB", out_chs).save(final_out, "PNG")
+                out_im = Image.new("RGB", (W, H))
+                out_im.putdata(out_px)
+                out_im.save(final_out, "PNG")
                 self._save_history_record(final_out, {
                     "mode": "edit", "model": os.path.basename(st["model"]), "prompt": st["prompt"],
                     "neg_prompt": self.neg_prompt_edit.text().strip(), "width": W, "height": H,
