@@ -1,10 +1,11 @@
 from presets import PRESETS, get_preset_titles
 from i18n import tr, get_lang, set_lang
 from model_manager import ModelManagerDialog
+from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.5
+AM-Studio  v1.1.6
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -37,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.6"
 
 import json
 import urllib.request
@@ -113,12 +114,12 @@ COMPONENT_EXTS = (".gguf", ".safetensors", ".bin")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 
 RESOLUTIONS = [
-    ("1024x1024 (1:1)", 1024, 1024),
-    ("1216x832 (16:9)", 1216, 832),
-    ("832x1216 (9:16)", 832, 1216),
-    ("768x768 (Быстрый)", 768, 768),
-    ("512x512 (Эконом VRAM)", 512, 512),
-    ("1536x512 (3:1 Баннер)", 1536, 512),
+    ("res_1024", 1024, 1024),
+    ("res_1216", 1216, 832),
+    ("res_832", 832, 1216),
+    ("res_768_fast", 768, 768),
+    ("res_512_low", 512, 512),
+    ("res_1536_banner", 1536, 512),
 ]
 
 
@@ -575,7 +576,7 @@ class ArrowComboBox(QtWidgets.QComboBox):
         menu = QtWidgets.QMenu(self)
         menu.setMinimumWidth(max(self.width(), 260))
         if self.count() == 0:
-            empty_txt = "Нет моделей — нажмите «Скачать модели…» (Fibo 2.0 / FLUX.2)" if get_lang() == "ru" else "No base models — click «Download models…» (Fibo 2.0 / FLUX.2)"
+            empty_txt = tr("no_models_menu")
             act = menu.addAction(empty_txt)
             act.setEnabled(False)
             menu.exec(self.mapToGlobal(QtCore.QPoint(0, self.height())))
@@ -639,6 +640,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 cb.setCurrentIndex(0)
             pick(self.vae_combo, "flux2")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
+        elif "krea2" in model_name or "krea-2" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "flux2")
+            pick(self.llm_combo, "qwen3vl-4b", "mmproj")
+        elif "iris-3b" in model_name or "iris_3b" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.llm_combo, "qwen3vl-4b", "mmproj")
+        elif "minimax" in model_name:
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "minimax")
+            pick(self.llm_combo, "minimax_h3", "mmproj")
         elif "z_image" in model_name or "z-image" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
@@ -659,7 +674,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
-        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name) or ("ideogram" in model_name) or ("z_image" in model_name) or ("z-image" in model_name)
+        is_modern = ("fibo2" in model_name) or ("flux" in model_name) or ("qwen" in model_name) or ("ideogram" in model_name) or ("z_image" in model_name) or ("z-image" in model_name) or ("krea2" in model_name) or ("krea-2" in model_name) or ("iris-3b" in model_name) or ("iris_3b" in model_name) or ("minimax" in model_name)
         if hasattr(self, "neg_block"):
             self.neg_block.setVisible(not is_modern)
         if hasattr(self, "strength_widget"):
@@ -700,7 +715,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "⚠ Исполняемый файл sd-cli не найден. Установите stable-diffusion.cpp "
                 "или положите sd-cli рядом со скриптом.", 8000)
         else:
-            self.statusBar().showMessage(f"Движок: {self.sd_cli}" if get_lang() == "ru" else f"Backend: {self.sd_cli}")
+            self.statusBar().showMessage(tr("backend_lbl", path=self.sd_cli))
 
         for cb in (self.model_combo, self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo, self.res_combo):
             cb.setMinimumWidth(140)
@@ -718,6 +733,7 @@ class MainWindow(QtWidgets.QMainWindow):
         root.addWidget(self._build_left_panel())
         root.addWidget(self._build_center(), stretch=1)
         root.addWidget(self._build_right_panel())
+        self._bind_i18n_texts()
 
     def _row(self, *widgets) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
@@ -728,8 +744,10 @@ class MainWindow(QtWidgets.QMainWindow):
             lay.addWidget(x)
         return w
 
-    def _label(self, text: str, obj: str = "") -> QtWidgets.QLabel:
-        l = QtWidgets.QLabel(text)
+    def _label(self, text: str, obj: str = "", key: str = "") -> QtWidgets.QLabel:
+        l = QtWidgets.QLabel(tr(key) if key else text)
+        if key:
+            l.setProperty("_tr_key", key)
         if obj:
             l.setObjectName(obj)
         return l
@@ -764,7 +782,11 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self._row(head, self.lang_btn, settings_btn, help_btn))
 
         # --- Модель ---
-        v.addWidget(self._label("ОСНОВНАЯ МОДЕЛЬ" if get_lang() == "ru" else "BASE MODEL", "groupTitle"))
+        self.base_model_block = QtWidgets.QWidget()
+        bm_v = QtWidgets.QVBoxLayout(self.base_model_block)
+        bm_v.setContentsMargins(0, 0, 0, 0)
+        bm_v.setSpacing(8)
+        bm_v.addWidget(self._label("", "groupTitle", key="main_model"))
         self.model_combo = ArrowComboBox()
         self.model_combo.setMinimumHeight(32)
         btn_ref = self._btn("↻", self.refresh_models)
@@ -781,29 +803,34 @@ class MainWindow(QtWidgets.QMainWindow):
         m_row.addWidget(self.model_combo, 1)
         m_row.addWidget(btn_ref)
         m_row.addWidget(btn_dir)
-        v.addLayout(m_row)
-        dl_b = self._btn(tr("dl_models"), self.open_model_manager)
+        bm_v.addLayout(m_row)
+        dl_b = self._btn("", self.open_model_manager, key="dl_models")
         dl_b.setObjectName("primaryBtn")
-        v.addWidget(dl_b)
+        bm_v.addWidget(dl_b)
         self.models_hint = QtWidgets.QLabel("")
         self.models_hint.setObjectName("hint")
         self.models_hint.setWordWrap(True)
         self.models_hint.hide()
+        v.addWidget(self.base_model_block)
 
         # --- Режим ---
-        v.addWidget(self._label("РЕЖИМ" if get_lang() == "ru" else "MODE", "groupTitle"))
+        v.addWidget(self._label("", "groupTitle", key="mode"))
         self.mode_group = QtWidgets.QButtonGroup(self)
         self.mode_group.setExclusive(True)
-        self.btn_txt = self._btn(tr("txt2img"))
+        self.btn_txt = self._btn("", key="mode_create")
         self.btn_txt.setCheckable(True)
-        self.btn_edit = self._btn(tr("img2img"))
+        self.btn_edit = self._btn("", key="mode_edit")
         self.btn_edit.setCheckable(True)
+        self.btn_upscale_mode = self._btn("", key="mode_upscale")
+        self.btn_upscale_mode.setCheckable(True)
         self.btn_txt.setChecked(True)
-        self.btn_txt.clicked.connect(lambda: self.set_mode(False))
-        self.btn_edit.clicked.connect(lambda: self.set_mode(True))
+        self.btn_txt.clicked.connect(lambda: self.set_mode("txt"))
+        self.btn_edit.clicked.connect(lambda: self.set_mode("edit"))
+        self.btn_upscale_mode.clicked.connect(lambda: self.set_mode("upscale"))
         self.mode_group.addButton(self.btn_txt)
         self.mode_group.addButton(self.btn_edit)
-        v.addWidget(self._row(self.btn_txt, self.btn_edit))
+        self.mode_group.addButton(self.btn_upscale_mode)
+        v.addWidget(self._row(self.btn_txt, self.btn_edit, self.btn_upscale_mode))
 
         # --- Блок tr("img2img") ---
         self.edit_block = QtWidgets.QWidget()
@@ -821,17 +848,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.input_label.setObjectName("hint")
         self.input_label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         self.input_label.setWordWrap(True)
-        self.btn_choose_photo = self._btn("📁 Выбрать" if get_lang() == "ru" else "📁 Choose", self.choose_input_image)
+        self.btn_choose_photo = self._btn("", self.choose_input_image, key="choose_short")
         self.btn_choose_photo.setMinimumHeight(32)
         self.btn_clear_photo = self._btn("✕", self.clear_input_image)
         self.btn_clear_photo.setFixedSize(30, 32)
         self.btn_clear_photo.setStyleSheet("padding:0px; font-size:13px;")
-        self.btn_clear_photo.setToolTip("Убрать фото" if get_lang() == "ru" else "Clear photo")
+        self.btn_clear_photo.setToolTip(tr("tip_clear_in"))
         self.btn_clear_photo.setVisible(False)
         photo_row.addWidget(self.input_thumb)
         photo_row.addWidget(self.input_label, 1)
-        self.btn_batch_folder = self._btn("📂 Папка…" if get_lang() == "ru" else "📂 Batch…", self.open_batch_dialog)
-        self.btn_batch_folder.setToolTip("Пакетная обработка папки (реставрация или апскейл)" if get_lang() == "ru" else "Batch process a folder")
+        self.btn_batch_folder = self._btn("", self.open_batch_dialog, key="batch_btn")
+        self.btn_batch_folder.setToolTip(tr("tip_batch"))
         photo_row.addWidget(self.btn_choose_photo)
         photo_row.addWidget(self.btn_batch_folder)
         photo_row.addWidget(self.btn_clear_photo)
@@ -874,7 +901,7 @@ class MainWindow(QtWidgets.QMainWindow):
         ev.addWidget(self.strength_widget)
         self.hd_tiles_chk = QtWidgets.QCheckBox("🧩 HD по фрагментам" if get_lang() == "ru" else "🧩 HD Tiled Restore")
         self.hd_tiles_chk.setVisible(False)
-        self.hd_tiles_chk.setToolTip("Разбивает крупный скан на фрагменты 1024×1024 и склеивает в полном исходном разрешении без швов" if get_lang() == "ru" else "Splits large scans into 1024×1024 tiles and blends seamlessly at full native resolution")
+        self.hd_tiles_chk.setToolTip(tr("tip_hd"))
         self.hd_tiles_chk.toggled.connect(self._on_hd_tiles_toggled)
         ev.addWidget(self.hd_tiles_chk)
         self.edit_block.setVisible(False)
@@ -882,11 +909,42 @@ class MainWindow(QtWidgets.QMainWindow):
             m = self.model_combo.currentText().lower()
             self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
         v.addWidget(self.edit_block)
+        self.upscale_block = QtWidgets.QWidget()
+        uv = QtWidgets.QVBoxLayout(self.upscale_block)
+        uv.setContentsMargins(0, 4, 0, 0)
+        uv.setSpacing(8)
+        uv.addWidget(self._label("", "groupTitle", key="upscaler_model"))
+        self.upscaler_combo = ArrowComboBox()
+        self.upscaler_combo.setMinimumHeight(32)
+        btn_up_dl = self._btn("⬇", self.open_model_manager)
+        btn_up_dl.setFixedSize(34, 32)
+        btn_up_dl.setStyleSheet("padding:0px; font-size:14px;")
+        btn_up_dl.setToolTip(tr("dl_models"))
+        uv.addWidget(self._row(self.upscaler_combo, btn_up_dl))
+        uv.addWidget(self._label("", "groupTitle", key="upscale_factor"))
+        self.up_scale_group = QtWidgets.QButtonGroup(self)
+        self.up_scale_group.setExclusive(True)
+        self.btn_up_2x_mode = self._btn("", key="up_2x")
+        self.btn_up_4x_mode = self._btn("", key="up_4x")
+        self.btn_up_2x_mode.setCheckable(True)
+        self.btn_up_4x_mode.setCheckable(True)
+        self.btn_up_2x_mode.setChecked(True)
+        self.up_scale_group.addButton(self.btn_up_2x_mode)
+        self.up_scale_group.addButton(self.btn_up_4x_mode)
+        self.btn_up_2x_mode.clicked.connect(lambda: self._update_generate_btn_label())
+        self.btn_up_4x_mode.clicked.connect(lambda: self._update_generate_btn_label())
+        uv.addWidget(self._row(self.btn_up_2x_mode, self.btn_up_4x_mode))
+        self.upscale_block.setVisible(False)
+        v.addWidget(self.upscale_block)
 
 
 
-        # --- Пресеты (системные + пользовательские из presets.json) ---
-        v.addWidget(self._label("ПРЕСЕТЫ" if get_lang() == "ru" else "PRESETS", "groupTitle"))
+        # --- Пресеты ---
+        self.presets_block = QtWidgets.QWidget()
+        prv = QtWidgets.QVBoxLayout(self.presets_block)
+        prv.setContentsMargins(0, 0, 0, 0)
+        prv.setSpacing(6)
+        prv.addWidget(self._label("", "groupTitle", key="presets"))
         pr_row = QtWidgets.QHBoxLayout()
         pr_row.setContentsMargins(0, 0, 0, 0)
         pr_row.setSpacing(6)
@@ -895,28 +953,34 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_del_preset = self._btn("✕", self._delete_user_preset)
         self.btn_del_preset.setFixedSize(30, 30)
         self.btn_del_preset.setStyleSheet("padding:0px; font-size:13px;")
-        self.btn_del_preset.setToolTip("Удалить пользовательский пресет" if get_lang() == "ru" else "Delete custom preset")
+        self.btn_del_preset.setToolTip(tr("tip_del_preset"))
         self.btn_del_preset.setVisible(False)
         self.btn_edit_presets = self._btn("✎", lambda: self.show_settings(2))
         self.btn_edit_presets.setFixedSize(30, 30)
         self.btn_edit_presets.setStyleSheet("padding:0px; font-size:14px;")
-        self.btn_edit_presets.setToolTip("Редактор пресетов" if get_lang() == "ru" else "Manage presets")
+        self.btn_edit_presets.setToolTip(tr("tip_edit_presets"))
         pr_row.addWidget(self.preset_combo, 1)
         pr_row.addWidget(self.btn_edit_presets)
         pr_row.addWidget(self.btn_del_preset)
-        v.addLayout(pr_row)
+        prv.addLayout(pr_row)
         self._reload_presets_combo()
+        self.presets_block.setVisible(False)
+        v.addWidget(self.presets_block)
 
         # --- Промпт ---
+        self.prompt_block = QtWidgets.QWidget()
+        pb_lay = QtWidgets.QVBoxLayout(self.prompt_block)
+        pb_lay.setContentsMargins(0, 0, 0, 0)
+        pb_lay.setSpacing(6)
         p_hdr = QtWidgets.QHBoxLayout()
         p_hdr.setContentsMargins(0, 0, 0, 0)
-        p_hdr.addWidget(self._label(tr("prompt"), "groupTitle"))
+        p_hdr.addWidget(self._label("", "groupTitle", key="prompt"))
         p_hdr.addStretch(1)
-        self.btn_save_preset = self._btn("+ В пресеты" if get_lang() == "ru" else "+ Save preset", self._save_user_preset)
+        self.btn_save_preset = self._btn("", self._save_user_preset, key="save_preset")
         self.btn_save_preset.setMinimumHeight(24)
         self.btn_save_preset.setStyleSheet("padding: 2px 8px; font-size: 12px;")
         p_hdr.addWidget(self.btn_save_preset)
-        v.addLayout(p_hdr)
+        pb_lay.addLayout(p_hdr)
         class _PromptResizeGrip(QtWidgets.QWidget):
             def __init__(self_, target: QtWidgets.QTextEdit):
                 super().__init__()
@@ -955,13 +1019,14 @@ class MainWindow(QtWidgets.QMainWindow):
         pw_l.setSpacing(0)
         pw_l.addWidget(self.prompt_edit)
         pw_l.addWidget(_PromptResizeGrip(self.prompt_edit))
-        v.addWidget(p_wrap)
+        pb_lay.addWidget(p_wrap)
+        v.addWidget(self.prompt_block)
 
         self.neg_block = QtWidgets.QWidget()
         nv = QtWidgets.QVBoxLayout(self.neg_block)
         nv.setContentsMargins(0, 0, 0, 0)
         nv.setSpacing(6)
-        nv.addWidget(self._label(tr("neg_prompt"), "groupTitle"))
+        nv.addWidget(self._label("", "groupTitle", key="neg_prompt"))
         self.neg_prompt_edit = QtWidgets.QLineEdit()
         self.neg_prompt_edit.setPlaceholderText("blurry, low quality, sepia, artifacts…")
         self.neg_prompt_edit.setMinimumHeight(30)
@@ -985,13 +1050,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._row(self._label(label), combo))
         self.lora_combo = ArrowComboBox()
         self.lora_combo.setMinimumHeight(28)
-        self.lora_combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
+        self.lora_combo.addItem(tr("none_opt"), None)
         self.lora_weight = QtWidgets.QDoubleSpinBox()
         self.lora_weight.setRange(0.05, 1.50)
         self.lora_weight.setSingleStep(0.05)
         self.lora_weight.setValue(0.80)
         self.lora_weight.setFixedSize(62, 28)
-        self.lora_weight.setToolTip("Вес LoRA (0.1–1.5)" if get_lang() == "ru" else "LoRA weight (0.1–1.5)")
+        self.lora_weight.setToolTip(tr("tip_lora_w"))
         btn_lora_dir = self._btn("📁", lambda: (ensure_dirs(), QDesktopServices.openUrl(QUrl.fromLocalFile(LORAS_DIR))))
         btn_lora_dir.setFixedSize(28, 28)
         btn_lora_dir.setStyleSheet("padding:0px; font-size:13px;")
@@ -1000,6 +1065,10 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.components_box)
 
         # --- Разрешение и параметры в 2 колонки ---
+        self.gen_params_block = QtWidgets.QWidget()
+        gp_v = QtWidgets.QVBoxLayout(self.gen_params_block)
+        gp_v.setContentsMargins(0, 0, 0, 0)
+        gp_v.setSpacing(8)
         params_row = QtWidgets.QHBoxLayout()
         params_row.setContentsMargins(0, 0, 0, 0)
         params_row.setSpacing(10)
@@ -1007,11 +1076,12 @@ class MainWindow(QtWidgets.QMainWindow):
         col_res = QtWidgets.QVBoxLayout()
         col_res.setContentsMargins(0, 0, 0, 0)
         col_res.setSpacing(4)
-        col_res.addWidget(self._label("РАЗРЕШЕНИЕ" if get_lang() == "ru" else "RESOLUTION", "groupTitle"))
+        col_res.addWidget(self._label("", "groupTitle", key="resolution"))
         self.res_combo = ArrowComboBox()
         self.res_combo.setMinimumHeight(32)
-        for text, w, h in RESOLUTIONS:
-            self.res_combo.addItem(text, (w, h))
+        for key, w, h in RESOLUTIONS:
+            self.res_combo.addItem(tr(key), (w, h))
+            self.res_combo.setItemData(self.res_combo.count() - 1, key, Qt.ItemDataRole.UserRole + 1)
         self.res_combo.setCurrentIndex(0)
         col_res.addWidget(self.res_combo)
         col_res.addStretch(1)
@@ -1025,14 +1095,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.steps_slider.setValue(4)
         self.steps_val = self._label("4", "sliderValue")
         self.steps_slider.valueChanged.connect(lambda i: self.steps_val.setText(str(i)))
-        col_sliders.addWidget(self._row(self._label("Steps", ""), self.steps_slider, self.steps_val))
+        lbl_steps = self._label("Steps", "")
+        lbl_steps.setToolTip(tr("tip_steps"))
+        col_sliders.addWidget(self._row(lbl_steps, self.steps_slider, self.steps_val))
 
         self.cfg_slider = QtWidgets.QSlider(Qt.Orientation.Horizontal)
         self.cfg_slider.setRange(10, 120)
         self.cfg_slider.setValue(15)
         self.cfg_val = self._label("1.5", "sliderValue")
         self.cfg_slider.valueChanged.connect(lambda i: self.cfg_val.setText(f"{i/10:.1f}"))
-        col_sliders.addWidget(self._row(self._label("CFG", ""), self.cfg_slider, self.cfg_val))
+        lbl_cfg = self._label("CFG", "")
+        lbl_cfg.setToolTip(tr("tip_cfg"))
+        col_sliders.addWidget(self._row(lbl_cfg, self.cfg_slider, self.cfg_val))
 
         self.last_seed: int | None = None
         self.seed_spin = QtWidgets.QSpinBox()
@@ -1040,7 +1114,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.seed_spin.setRange(-1, 2147483647)
         self.seed_spin.setValue(-1)
         self.seed_spin.setSpecialValueText("-1 (авто)" if get_lang() == "ru" else "-1 (random)")
-        self.seed_spin.setToolTip("Seed генерации (-1 = случайный каждый раз)" if get_lang() == "ru" else "Generation seed (-1 = random)")
+        self.seed_spin.setToolTip(tr("tip_seed"))
         self.btn_seed_rnd = self._btn("🎲", lambda: self.seed_spin.setValue(-1))
         self.btn_seed_rnd.setFixedSize(34, 28); self.btn_seed_rnd.setStyleSheet("padding:0px;")
         self.btn_seed_rnd.setToolTip("Сбросить на случайный (-1)" if get_lang() == "ru" else "Reset to random (-1)")
@@ -1052,16 +1126,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
         params_row.addLayout(col_res, 1)
         params_row.addLayout(col_sliders, 1)
-        v.addLayout(params_row)
+        gp_v.addLayout(params_row)
+        v.addWidget(self.gen_params_block)
 
         # --- Генерация ---
-        self.auto_upscale_chk = QtWidgets.QCheckBox("Авто-апскейл 2x после генерации" if get_lang() == "ru" else "Auto-upscale 2x after generation")
+        self.auto_upscale_chk = QtWidgets.QCheckBox(tr("auto_upscale"))
+        self.auto_upscale_chk.setProperty("_tr_key", "auto_upscale")
         self.auto_upscale_chk.setChecked(bool(_read_config().get("auto_upscale_2x", False)))
         self.auto_upscale_chk.toggled.connect(lambda v: _write_config({"auto_upscale_2x": bool(v)}))
-        self.generate_btn = self._btn(tr("generate"), self.on_generate)
+        self.generate_btn = self._btn("", self.on_generate, key="generate")
         self.generate_btn.setObjectName("primaryBtn")
         self.generate_btn.setMinimumHeight(38)
-        self.cancel_btn = self._btn(tr("cancel"), self.on_cancel)
+        self.generate_btn.setToolTip(tr("tip_gen"))
+        self.cancel_btn = self._btn("", self.on_cancel, key="cancel")
         self.cancel_btn.setMinimumHeight(38)
         self.cancel_btn.setEnabled(False)
         g_row = QtWidgets.QHBoxLayout()
@@ -1086,9 +1163,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view.setMaximumBlockCount(1500)
         self.log_view.setMaximumHeight(160)
         self.log_view.setObjectName("logView")
-        self.btn_copy_log = self._btn("📋 " + ("Копировать лог" if get_lang() == "ru" else "Copy log"))
+        self.btn_copy_log = self._btn("", key="copy_log")
         self.btn_copy_log.setFixedHeight(24)
-        self.btn_copy_log.clicked.connect(lambda: (QtWidgets.QApplication.clipboard().setText(self.log_view.toPlainText()), self.statusBar().showMessage("Лог скопирован" if get_lang() == "ru" else "Log copied", 3000)))
+        self.btn_copy_log.clicked.connect(lambda: (QtWidgets.QApplication.clipboard().setText(self.log_view.toPlainText()), self.statusBar().showMessage(tr("log_copied"), 3000)))
         self.logs_box.add_widget(self.log_view)
         self.logs_box.add_widget(self.btn_copy_log)
         v.addWidget(self.logs_box)
@@ -1127,7 +1204,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.center_title = QtWidgets.QLabel(tr("preview"))
         self.center_title.setObjectName("centerTitle")
         self.center_title.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        self.btn_split_compare = self._btn("◫ До / После" if get_lang() == "ru" else "◫ Before / After")
+        self.btn_split_compare = self._btn("", key="before_after")
         self.btn_split_compare.setCheckable(True)
         self.btn_split_compare.setChecked(True)
         self.btn_split_compare.setVisible(False)
@@ -1250,20 +1327,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_rot_left.setEnabled(False)
         self.btn_rot_right.setEnabled(False)
 
-        self.upscale_2x_btn = self._btn("2x", lambda: self.upscale_current_image(2))
-        self.upscale_2x_btn.setToolTip("Апскейл 2x (ESRGAN)" if is_ru else "Upscale 2x (ESRGAN)")
-        self.upscale_2x_btn.setEnabled(False)
-
-        self.upscale_4x_btn = self._btn("4x", lambda: self.upscale_current_image(4))
-        self.upscale_4x_btn.setToolTip("Апскейл 4x (ESRGAN)" if is_ru else "Upscale 4x (ESRGAN)")
-        self.upscale_4x_btn.setEnabled(False)
-
         self.copy_btn = self._btn("📋", self.copy_current_image)
         self.copy_btn.setToolTip("Копировать в буфер обмена (Ctrl+C)" if is_ru else "Copy to clipboard (Ctrl+C)")
         self.copy_btn.setEnabled(False)
 
         self.save_btn = self._btn("💾", self.save_as)
-        self.save_btn.setToolTip("Сохранить как..." if is_ru else "Save as...")
+        self.save_btn.setToolTip(tr("tip_save_as"))
         self.copy_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
 
@@ -1285,12 +1354,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_sc.activated.connect(lambda: self.save_btn.isEnabled() and self.save_as())
 
         for b in (self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
-                  self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn):
+                  self.copy_btn, self.save_btn, self.del_btn):
             b.setMinimumHeight(30)
             b.setStyleSheet("padding: 0px 8px; font-size: 13px; font-weight: 600;")
 
         v.addWidget(self._row(self.btn_rot_left, self.btn_rot_right, self.edit_cur_btn,
-                              self.upscale_2x_btn, self.upscale_4x_btn, self.copy_btn, self.save_btn, self.del_btn))
+                              self.copy_btn, self.save_btn, self.del_btn))
         return w
 
     def _build_right_panel(self) -> QtWidgets.QWidget:
@@ -1300,8 +1369,8 @@ class MainWindow(QtWidgets.QMainWindow):
         v.setSpacing(8)
         gh = QtWidgets.QHBoxLayout()
         gh.setContentsMargins(0, 0, 0, 0)
-        gh.addWidget(self._label("ЛЕНТА (OUTPUTS)" if get_lang() == "ru" else "GALLERY (OUTPUTS)", "groupTitle"), 1)
-        self.btn_clear_all_outputs = self._btn("🗑 Очистить" if get_lang() == "ru" else "🗑 Clear all", self.clear_all_outputs)
+        gh.addWidget(self._label("", "groupTitle", key="outputs"), 1)
+        self.btn_clear_all_outputs = self._btn("", self.clear_all_outputs, key="clear_all")
         self.btn_clear_all_outputs.setToolTip("Удалить все изображения из ленты" if get_lang() == "ru" else "Delete all images from gallery")
         self.btn_clear_all_outputs.setFixedHeight(28)
         self.btn_clear_all_outputs.setStyleSheet("padding: 2px 8px; font-size: 11px;")
@@ -1330,12 +1399,12 @@ class MainWindow(QtWidgets.QMainWindow):
         hv = QtWidgets.QVBoxLayout(self.hist_box)
         hv.setContentsMargins(8, 8, 8, 8)
         hv.setSpacing(6)
-        self.hist_lbl = QtWidgets.QLabel("Выберите кадр в ленте" if get_lang() == "ru" else "Select an image in gallery")
+        self.hist_lbl = QtWidgets.QLabel(tr("select_in_gal"))
         self.hist_lbl.setObjectName("hint")
         self.hist_lbl.setWordWrap(True)
         self.hist_lbl.setMaximumHeight(110)
         hv.addWidget(self.hist_lbl)
-        self.btn_restore_hist = self._btn("↺ Повторить настройки" if get_lang() == "ru" else "↺ Restore settings", self._restore_selected_history)
+        self.btn_restore_hist = self._btn("", self._restore_selected_history, key="restore_hist")
         self.btn_restore_hist.setEnabled(False)
         hv.addWidget(self.btn_restore_hist)
         v.addWidget(self.hist_box)
@@ -1343,8 +1412,10 @@ class MainWindow(QtWidgets.QMainWindow):
         return w
 
     # ---------------------------------------------------------------- helpers
-    def _btn(self, text: str, slot=None) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(text)
+    def _btn(self, text: str, slot=None, key: str = "") -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(tr(key) if key else text)
+        if key:
+            b.setProperty("_tr_key", key)
         b.setMinimumHeight(28)
         if slot is not None:
             b.clicked.connect(slot)
@@ -1390,10 +1461,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 idx = combo.findData(current)
                 if idx >= 0:
                     combo.setCurrentIndex(idx)
+        if hasattr(self, "upscaler_combo"):
+            cur_up = self.upscaler_combo.currentData()
+            self.upscaler_combo.clear()
+            for uf in self._list_upscalers():
+                self.upscaler_combo.addItem(os.path.basename(uf), uf)
+            if cur_up:
+                ui = self.upscaler_combo.findData(cur_up)
+                if ui >= 0:
+                    self.upscaler_combo.setCurrentIndex(ui)
         if hasattr(self, "lora_combo"):
             cur_lora = self.lora_combo.currentData()
             self.lora_combo.clear()
-            self.lora_combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
+            self.lora_combo.addItem(tr("none_opt"), None)
             for lf in list_files(LORAS_DIR, MODEL_EXTS):
                 self.lora_combo.addItem(os.path.basename(lf), lf)
             if cur_lora:
@@ -1441,7 +1521,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_clear_photo"):
             self.btn_clear_photo.setVisible(False)
         self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No photo selected")
-        while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Авто:", "По пропорциям фото:", "Original:")):
+        while self.res_combo.count() > 0 and self.res_combo.itemData(0, Qt.ItemDataRole.UserRole + 1) == "auto":
             self.res_combo.removeItem(0)
         if self.res_combo.count() > 0:
             self.res_combo.setCurrentIndex(0)
@@ -1454,17 +1534,61 @@ class MainWindow(QtWidgets.QMainWindow):
             self._clear_extra_ref(1)
             self.refs_bar.setVisible(False)
 
-    def set_mode(self, edit: bool) -> None:
-        self.edit_block.setVisible(edit)
+    def _update_generate_btn_label(self) -> None:
+        is_ru = get_lang() == "ru"
+        if hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked():
+            m = 4 if (hasattr(self, "btn_up_4x_mode") and self.btn_up_4x_mode.isChecked()) else 2
+            self.generate_btn.setText(f"Увеличить {m}x" if is_ru else f"Upscale {m}x")
+        else:
+            self.generate_btn.setText(tr("generate"))
+
+    def set_mode(self, mode) -> None:
+        if isinstance(mode, bool):
+            mode = "edit" if mode else "txt"
+        is_ru = get_lang() == "ru"
+        is_edit = (mode == "edit")
+        is_up = (mode == "upscale")
+        if hasattr(self, "base_model_block"):
+            self.base_model_block.setVisible(not is_up)
+        self.edit_block.setVisible(is_edit or is_up)
+        if hasattr(self, "upscale_block"):
+            self.upscale_block.setVisible(is_up)
+        if hasattr(self, "presets_block"):
+            self.presets_block.setVisible(is_edit)
+        if hasattr(self, "prompt_block"):
+            self.prompt_block.setVisible(not is_up)
+        if hasattr(self, "neg_block"):
+            m_low = self.model_combo.currentText().lower()
+            is_modern = any(k in m_low for k in ("fibo2", "flux", "qwen", "ideogram", "z_image", "z-image", "krea2", "krea-2", "iris-3b", "iris_3b", "minimax"))
+            self.neg_block.setVisible((not is_up) and (not is_modern))
+        if hasattr(self, "components_box"):
+            self.components_box.setVisible(not is_up)
+        if hasattr(self, "gen_params_block"):
+            self.gen_params_block.setVisible(not is_up)
+        if hasattr(self, "auto_upscale_chk"):
+            self.auto_upscale_chk.setVisible(not is_up)
         if hasattr(self, "strength_widget"):
             m = self.model_combo.currentText().lower()
-            self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
-        if edit:
-            if not self.input_image_path:
+            self.strength_widget.setVisible(is_edit and ("fibo2" not in m) and ("flux" not in m))
+        if hasattr(self, "refs_bar"):
+            self.refs_bar.setVisible(is_edit and bool(self.input_image_path) and not getattr(self, "_batch_active", False))
+        if hasattr(self, "hd_tiles_chk"):
+            if is_up:
+                self.hd_tiles_chk.setVisible(False)
+            elif is_edit and getattr(self, "_hd_native_wh", None):
+                self.hd_tiles_chk.setText(tr("hd_tiles_lbl", n=len(self._compute_tile_grid(*self._hd_native_wh))))
+                self.hd_tiles_chk.setVisible(True)
+        self._update_generate_btn_label()
+        if is_up:
+            if not self.input_image_path and not getattr(self, "_batch_files", None):
                 self.clear_input_image()
-            self.center_title.setText("Режим: Редактировать фото" if get_lang() == "ru" else "Mode: Edit Photo")
+            self.center_title.setText("Режим: Апскейл фото (ESRGAN)" if is_ru else "Mode: Photo Upscale (ESRGAN)")
+        elif is_edit:
+            if not self.input_image_path and not getattr(self, "_batch_files", None):
+                self.clear_input_image()
+            self.center_title.setText("Режим: Редактировать фото" if is_ru else "Mode: Edit Photo")
         else:
-            self.center_title.setText("Режим: Создать по тексту" if get_lang() == "ru" else "Mode: Text to Image")
+            self.center_title.setText("Режим: Создать по тексту" if is_ru else "Mode: Text to Image")
 
     def choose_input_image(self) -> None:
         qs = QtCore.QSettings("AM-Studio", "AM-Studio")
@@ -1472,7 +1596,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not start_dir or not os.path.isdir(start_dir):
             start_dir = os.path.expanduser("~")
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Выберите исходное фото" if get_lang() == "ru" else "Select input photo", start_dir,
+            self, tr("select_in_photo"), start_dir,
             "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;All files (*)"
         )
         if path:
@@ -1547,14 +1671,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if not getattr(self, "_batch_active", False) and getattr(self, "_batch_files", None):
             self._clear_batch_folder(keep_input=True)
         if not os.path.isfile(path) or not path.lower().endswith(IMAGE_EXTS):
-            self.statusBar().showMessage("Не поддерживаемый файл изображения." if get_lang() == "ru" else "Unsupported image file.", 4000)
+            self.statusBar().showMessage(tr("unsupported_img"), 4000)
             return
-        if not self.btn_edit.isChecked():
+        if not self.btn_edit.isChecked() and not (hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked()):
             self.btn_edit.setChecked(True)
-            self.edit_block.setVisible(True)
-            if hasattr(self, "strength_widget"):
-                m = self.model_combo.currentText().lower()
-                self.strength_widget.setVisible(self.btn_edit.isChecked() and ("fibo2" not in m) and ("flux" not in m))
+            self.set_mode("edit")
         import tempfile
         reader = QtGui.QImageReader(path)
         reader.setAutoTransform(True)
@@ -1587,10 +1708,11 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 th = max_side
                 tw = max(256, int(round((orig_w / orig_h) * max_side / 64.0)) * 64)
-            label = f"Авто: {tw}x{th} (по фото)" if get_lang() == "ru" else f"Original: {tw}x{th}"
-            while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith(("Авто:", "По пропорциям фото:", "Original:")):
+            label = tr("res_auto", w=tw, h=th)
+            while self.res_combo.count() > 0 and self.res_combo.itemData(0, Qt.ItemDataRole.UserRole + 1) == "auto":
                 self.res_combo.removeItem(0)
             self.res_combo.insertItem(0, label, (tw, th))
+            self.res_combo.setItemData(0, "auto", Qt.ItemDataRole.UserRole + 1)
             self.res_combo.setCurrentIndex(0)
 
         if hasattr(self, "hd_tiles_chk"):
@@ -1606,7 +1728,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "refs_bar"):
             self.refs_bar.setVisible(not getattr(self, "_batch_active", False))
         self.display_image(path)
-        self.center_title.setText((f"Исходное фото: {os.path.basename(path)}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}"))
+        self.center_title.setText((tr("input_photo_lbl", name=os.path.basename(path))))
         self.statusBar().showMessage((f"Исходное фото: {os.path.basename(path)}{size_hint}" if get_lang() == "ru" else f"Input photo: {os.path.basename(path)}{size_hint}"))
 
     # ------------------------------------------------------------ drag&drop --
@@ -1631,6 +1753,18 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(
                 self, APP_NAME,
                 "Исполняемый файл sd-cli не найден.\nУстановите stable-diffusion.cpp.")
+            return
+        if hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked():
+            mult = 4 if (hasattr(self, "btn_up_4x_mode") and self.btn_up_4x_mode.isChecked()) else 2
+            if getattr(self, "_batch_files", None):
+                self._start_loaded_batch(f"up{mult}")
+                return
+            target = self.input_image_path or self.current_image_path
+            if not target or not os.path.isfile(target):
+                QtWidgets.QMessageBox.warning(self, APP_NAME, tr("select_for_up"))
+                return
+            self.current_image_path = target
+            self.upscale_current_image(mult)
             return
         if getattr(self, "_batch_files", None):
             self._start_loaded_batch()
@@ -1718,10 +1852,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_hd_tiles_toggled(self, checked: bool) -> None:
         is_ru = get_lang() == "ru"
         wh = getattr(self, "_hd_native_wh", None)
-        while self.res_combo.count() > 0 and self.res_combo.itemText(0).startswith("HD:"):
+        while self.res_combo.count() > 0 and self.res_combo.itemData(0, Qt.ItemDataRole.UserRole + 1) == "hd":
             self.res_combo.removeItem(0)
         if checked and wh:
-            self.res_combo.insertItem(0, f"HD: {wh[0]}x{wh[1]} (оригинал)" if is_ru else f"HD: {wh[0]}x{wh[1]} (native)", wh)
+            self.res_combo.insertItem(0, tr("res_hd", w=wh[0], h=wh[1]), wh)
+            self.res_combo.setItemData(0, "hd", Qt.ItemDataRole.UserRole + 1)
             self.res_combo.setCurrentIndex(0)
             self.res_combo.setEnabled(False)
         else:
@@ -2049,18 +2184,18 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
         if "loading tensors completed" in low or "failed to allocate pinned memory" in low:
             if getattr(self, "_stage", "load") == "load":
-                self.progress.setFormat("Прогрев Vulkan и загрузка в память (подождите 30–60 сек)…" if get_lang() == "ru" else "Warming up Vulkan & memory (please wait 30–60s)…")
+                self.progress.setFormat(tr("st_warm"))
             return
         if "generating image" in low or "sampling" in low:
             self._stage = "sample"
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
-            self.progress.setFormat("Генерация: %p%" if get_lang() == "ru" else "Generating: %p%")
+            self.progress.setFormat(tr("st_gen"))
             return
         if "decoding latents" in low or "computing vae" in low:
             self._stage = "vae"
             self.progress.setRange(0, 0)
-            self.progress.setFormat("Декодирование (VAE)…" if get_lang() == "ru" else "Decoding (VAE)…")
+            self.progress.setFormat(tr("st_vae"))
             return
         if getattr(self, "_stage", "load") == "sample" or "it/s" in low or "s/it" in low:
             m = re.search(r"(\d+)\s*/\s*(\d+)", line)
@@ -2073,11 +2208,11 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.progress.setValue(val)
                     tst = getattr(self, "_tile_state", None)
                     b_pref = f"[{tst['done']}/{tst['total']}] " if (tst and tst.get("active")) else (f"[{self._batch_done}/{self._batch_total}] " if getattr(self, "_batch_active", False) else "")
-                    self.progress.setFormat(f"{b_pref}Генерация: шаг {cur} из {tot} (%p%)" if get_lang() == "ru" else f"{b_pref}Generating: step {cur} of {tot} (%p%)")
+                    self.progress.setFormat(tr("st_step", pref=b_pref, cur=cur, tot=tot))
                     if cur >= tot:
                         self._stage = "vae"
                         self.progress.setRange(0, 0)
-                        self.progress.setFormat("Декодирование (VAE)…" if get_lang() == "ru" else "Decoding (VAE)…")
+                        self.progress.setFormat(tr("st_vae"))
                 return
 
     def _on_error(self, err) -> None:
@@ -2096,7 +2231,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.progress.setRange(0, 100)
         self.progress.setValue(100 if exit_status == QProcess.ExitStatus.NormalExit else 0)
-        self.progress.setFormat(("Готово (100%)" if get_lang() == "ru" else "Done (100%)") if exit_status == QProcess.ExitStatus.NormalExit else ("Остановлено" if get_lang() == "ru" else "Stopped"))
+        self.progress.setFormat(tr("st_done") if exit_status == QProcess.ExitStatus.NormalExit else tr("st_stop"))
         self._reset_buttons()
         if exit_status == QProcess.ExitStatus.NormalExit and os.path.isfile(getattr(self, "out_path", "")):
             tst = getattr(self, "_tile_state", None)
@@ -2106,7 +2241,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtCore.QTimer.singleShot(300, self._run_next_hd_tile)
                 return
             self._append_log("✓ Готово.")
-            self.statusBar().showMessage(f"Готово: {os.path.basename(self.out_path)}" if get_lang() == "ru" else f"Done: {os.path.basename(self.out_path)}")
+            self.statusBar().showMessage(tr("done_file", name=os.path.basename(self.out_path)))
             up_src = getattr(self, "_upscale_src", None)
             up_mult = getattr(self, "_upscale_mult", 4)
             self._upscale_src = None
@@ -2193,14 +2328,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._batch_failed = getattr(self, "_batch_failed", 0) + 1
                 QtCore.QTimer.singleShot(150, self._run_next_batch_item)
                 return
-            self.statusBar().showMessage(f"Завершено с кодом {code}." if get_lang() == "ru" else f"Finished with code {code}.", 6000)
+            self.statusBar().showMessage(tr("finished_code", code=code), 6000)
 
     def _reset_buttons(self) -> None:
         self.generate_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
-        if hasattr(self, "upscale_2x_btn") and getattr(self, "current_image_path", None):
-            self.upscale_2x_btn.setEnabled(True)
-            self.upscale_4x_btn.setEnabled(True)
 
     # -------------------------------------------------------------- image ----
     def _on_copy_shortcut(self) -> None:
@@ -2217,130 +2349,72 @@ class MainWindow(QtWidgets.QMainWindow):
         cb = QtWidgets.QApplication.clipboard()
         if cb is not None:
             cb.setImage(img)
-            self.statusBar().showMessage("Изображение скопировано в буфер обмена" if get_lang() == "ru" else "Image copied to clipboard", 3500)
+            self.statusBar().showMessage(tr("img_copied"), 3500)
 
-    def _export_ui_state(self) -> dict:
-        return {
-            "geometry": self.saveGeometry(),
-            "edit_mode": bool(self.btn_edit.isChecked()),
-            "input_image_path": getattr(self, "input_image_path", None),
-            "current_image_path": getattr(self, "current_image_path", None),
-            "split_visible": bool(getattr(self, "btn_split_compare", None) and self.btn_split_compare.isVisible()),
-            "split_checked": bool(getattr(self, "btn_split_compare", None) and self.btn_split_compare.isChecked()),
-            "split_ratio": getattr(self.image_view, "split_ratio", 0.5),
-            "model": self.model_combo.currentData(),
-            "preset": self.preset_combo.currentText() if hasattr(self, "preset_combo") else "",
-            "prompt": self.prompt_edit.toPlainText(),
-            "prompt_h": self.prompt_edit.height(),
-            "neg_prompt": self.neg_prompt_edit.text(),
-            "res_idx": self.res_combo.currentIndex(),
-            "res_wh": self.res_combo.currentData(),
-            "steps": self.steps_slider.value(),
-            "cfg": self.cfg_slider.value(),
-            "strength": self.strength_slider.value(),
-            "seed": self.seed_spin.value() if hasattr(self, "seed_spin") else -1,
-            "last_seed": getattr(self, "last_seed", None),
-            "vae": self.vae_combo.currentData(),
-            "clip": self.clip_combo.currentData(),
-            "llm": self.llm_combo.currentData(),
-            "llmvision": self.llmvision_combo.currentData(),
-            "lora": self.lora_combo.currentData() if hasattr(self, "lora_combo") else None,
-            "lora_w": self.lora_weight.value() if hasattr(self, "lora_weight") else 0.8,
-            "auto_upscale": bool(getattr(self, "auto_upscale_chk", None) and self.auto_upscale_chk.isChecked()),
-        }
+    def _bind_i18n_texts(self) -> None:
+        from i18n import TEXTS
+        tip_rev = {v: k for lm in TEXTS.values() for k, v in lm.items() if k.startswith("tip_")}
+        for w in self.findChildren(QtWidgets.QWidget):
+            if hasattr(w, "toolTip") and w.toolTip() and not w.property("_tr_tip"):
+                tk = tip_rev.get(w.toolTip())
+                if tk:
+                    w.setProperty("_tr_tip", tk)
+        self.components_box.setProperty("_tr_key", "comp_lora")
+        self.logs_box.setProperty("_tr_key", "logs_sd")
 
-    def _import_ui_state(self, st: dict) -> None:
-        if not st:
-            return
-        if st.get("geometry"):
-            self.restoreGeometry(st["geometry"])
-        self.btn_edit.setChecked(bool(st.get("edit_mode")))
-        self.btn_txt.setChecked(not bool(st.get("edit_mode")))
-        if st.get("model"):
-            idx = self.model_combo.findData(st["model"])
-            if idx >= 0:
-                self.model_combo.setCurrentIndex(idx)
-        if st.get("preset") and hasattr(self, "preset_combo"):
-            pidx = self.preset_combo.findText(st["preset"])
-            if pidx >= 0:
-                self.preset_combo.blockSignals(True)
-                self.preset_combo.setCurrentIndex(pidx)
-                self.preset_combo.blockSignals(False)
-        self.prompt_edit.setPlainText(st.get("prompt", ""))
-        if st.get("prompt_h"):
-            self.prompt_edit.setFixedHeight(max(60, min(380, int(st["prompt_h"]))))
-        self.neg_prompt_edit.setText(st.get("neg_prompt", ""))
-        res_wh = st.get("res_wh")
-        matched_res = False
-        if isinstance(res_wh, (list, tuple)) and len(res_wh) == 2:
-            target_wh = (int(res_wh[0]), int(res_wh[1]))
-            for ri in range(self.res_combo.count()):
-                if self.res_combo.itemData(ri) == target_wh:
-                    self.res_combo.setCurrentIndex(ri)
-                    matched_res = True
-                    break
-        if not matched_res and 0 <= st.get("res_idx", -1) < self.res_combo.count():
-            self.res_combo.setCurrentIndex(st["res_idx"])
-        self.steps_slider.setValue(st.get("steps", 4))
-        self.cfg_slider.setValue(st.get("cfg", 10))
-        self.strength_slider.setValue(st.get("strength", 6))
-        if hasattr(self, "seed_spin"):
-            self.seed_spin.setValue(st.get("seed", -1))
-        if st.get("last_seed") is not None:
-            self.last_seed = st["last_seed"]
-            if hasattr(self, "btn_seed_last"):
-                self.btn_seed_last.setEnabled(True)
-        if st.get("lora") and hasattr(self, "lora_combo"):
-            lidx = self.lora_combo.findData(st["lora"])
-            if lidx >= 0:
-                self.lora_combo.setCurrentIndex(lidx)
-        if st.get("lora_w") is not None and hasattr(self, "lora_weight"):
-            self.lora_weight.setValue(float(st["lora_w"]))
-        for key, attr in (("vae", "vae_combo"), ("clip", "clip_combo"), ("llm", "llm_combo"), ("llmvision", "llmvision_combo")):
-            if st.get(key) and hasattr(self, attr):
-                cb = getattr(self, attr)
-                cidx = cb.findData(st[key])
-                if cidx >= 0:
-                    cb.setCurrentIndex(cidx)
-        if hasattr(self, "auto_upscale_chk"):
-            self.auto_upscale_chk.setChecked(bool(st.get("auto_upscale", False)))
-        self.set_mode(bool(st.get("edit_mode")))
-        in_p = st.get("input_image_path")
-        if in_p and os.path.isfile(in_p):
-            self._set_input_image(in_p)
-        cur_p = st.get("current_image_path")
-        if cur_p and os.path.isfile(cur_p):
-            self.display_image(cur_p)
-            if st.get("split_visible") and in_p and os.path.isfile(in_p) and hasattr(self, "btn_split_compare"):
-                self.image_view.split_ratio = st.get("split_ratio", 0.5)
-                self.image_view.set_compare(self._load_bounded_pixmap(in_p, 2048), self.current_pixmap, bool(st.get("split_checked", True)))
-                self.btn_split_compare.setVisible(True)
-                self.btn_split_compare.setChecked(bool(st.get("split_checked", True)))
-                if hasattr(self, "btn_diff_overlay"):
-                    self.btn_diff_overlay.setVisible(True)
-                if hasattr(self, "btn_brush"):
-                    self.btn_brush.setVisible(True)
+    def _retranslate_ui(self) -> None:
+        self.lang_btn.setText("EN" if get_lang() == "ru" else "RU")
+        for w in self.findChildren(QtWidgets.QWidget):
+            k = w.property("_tr_key")
+            if k and hasattr(w, "setText"):
+                w.setText(tr(k))
+            tk = w.property("_tr_tip")
+            if tk and hasattr(w, "setToolTip"):
+                w.setToolTip(tr(tk))
+        for box in (self.components_box, self.logs_box):
+            k = box.property("_tr_key")
+            if k:
+                box.title = tr(k)
+                box._apply_text(box.header.isChecked())
+        self.prompt_edit.setPlaceholderText(tr("prompt_ph"))
+        self.seed_spin.setSpecialValueText(tr("seed_auto"))
+        for idx_r in range(2):
+            if not getattr(self, "extra_refs", [None, None])[idx_r]:
+                self._ref_btns[idx_r].setText(tr("ref_add", n=idx_r+2))
+        if hasattr(self, "hd_tiles_chk") and getattr(self, "_hd_native_wh", None):
+            self.hd_tiles_chk.setText(tr("hd_tiles_lbl", n=len(self._compute_tile_grid(*self._hd_native_wh))))
+        cur_p_idx = self.preset_combo.currentIndex() if hasattr(self, "preset_combo") else 0
+        self._reload_presets_combo()
+        if 0 <= cur_p_idx < self.preset_combo.count():
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(cur_p_idx)
+            self.preset_combo.blockSignals(False)
+        for ri in range(self.res_combo.count()):
+            tag = self.res_combo.itemData(ri, Qt.ItemDataRole.UserRole + 1)
+            wh_i = self.res_combo.itemData(ri)
+            if tag == "auto" and isinstance(wh_i, tuple):
+                self.res_combo.setItemText(ri, tr("res_auto", w=wh_i[0], h=wh_i[1]))
+            elif tag == "hd" and isinstance(wh_i, tuple):
+                self.res_combo.setItemText(ri, tr("res_hd", w=wh_i[0], h=wh_i[1]))
+            elif tag == "batch":
+                self.res_combo.setItemText(ri, tr("res_batch"))
+            elif isinstance(tag, str) and tag.startswith("res_"):
+                self.res_combo.setItemText(ri, tr(tag))
+        if not self.input_image_path and not getattr(self, "_batch_files", None):
+            self.input_label.setText(tr("no_photo"))
+        cur_m = "upscale" if (hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked()) else ("edit" if self.btn_edit.isChecked() else "txt")
+        self.set_mode(cur_m)
+        if not self.current_image_path:
+            self.image_view.setText(tr("img_placeholder"))
+        self._update_history_panel(self.current_image_path)
 
     def _switch_language_live(self, new_lang: str, dlg=None) -> None:
-        if (getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning) or getattr(self, "_batch_active", False):
-            QtWidgets.QMessageBox.information(self, APP_NAME, "Дождитесь завершения или остановите генерацию перед сменой языка." if get_lang() == "ru" else "Please finish or cancel generation before switching language.")
+        if new_lang == get_lang():
             return
-        old_lang = get_lang()
-        if new_lang == old_lang:
-            return
-        st = self._export_ui_state()
         set_lang(new_lang)
-        try:
-            new_win = MainWindow()
-            new_win._import_ui_state(st)
-            new_win.show()
-        except Exception:
-            set_lang(old_lang)
-            return
+        self._retranslate_ui()
         if dlg is not None:
             dlg.accept()
-        self.close()
-        self.deleteLater()
 
     def _apply_placeholder(self) -> None:
         self.current_pixmap = None
@@ -2360,9 +2434,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.edit_cur_btn.setEnabled(False)
         self.btn_rot_left.setEnabled(False)
         self.btn_rot_right.setEnabled(False)
-        if hasattr(self, "upscale_2x_btn"):
-            self.upscale_2x_btn.setEnabled(False)
-            self.upscale_4x_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
         self.del_btn.setEnabled(False)
 
@@ -2387,11 +2458,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "center_stack"):
             self.center_stack.setCurrentIndex(0)
         self.center_title.setText(tr("preview"))
-        if not getattr(self, "current_image_path", None) and hasattr(self, "upscale_2x_btn"):
-            self.upscale_2x_btn.setEnabled(False)
-            self.upscale_4x_btn.setEnabled(False)
         if not keep_input and not getattr(self, "input_image_path", None):
-            self.input_label.setText("Фото не выбрано" if get_lang() == "ru" else "No image selected")
+            self.input_label.setText(tr("no_photo"))
 
     def open_batch_dialog(self) -> None:
         if getattr(self, "process", None) is not None and self.process.state() != QProcess.ProcessState.NotRunning:
@@ -2438,11 +2506,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_diff_overlay"):
             self.btn_diff_overlay.setChecked(False)
             self.btn_diff_overlay.setVisible(False)
-        self.upscale_2x_btn.setEnabled(True)
-        self.upscale_4x_btn.setEnabled(True)
-        auto_lbl = "Как у фото (авто для каждого)" if is_ru else "Match photo (auto per image)"
-        if self.res_combo.count() == 0 or self.res_combo.itemData(0) != (0, 0):
-            self.res_combo.insertItem(0, auto_lbl, (0, 0))
+        if self.res_combo.count() == 0 or self.res_combo.itemData(0, Qt.ItemDataRole.UserRole + 1) != "batch":
+            self.res_combo.insertItem(0, tr("res_batch"), (0, 0))
+            self.res_combo.setItemData(0, "batch", Qt.ItemDataRole.UserRole + 1)
         self.res_combo.setCurrentIndex(0)
         self.center_stack.setCurrentIndex(1)
 
@@ -2560,7 +2626,7 @@ class MainWindow(QtWidgets.QMainWindow):
         args = ["-M", "upscale", "--upscale-model", up_model, "--upscale-tile-size", "128", "-i", src_path, "-o", self.out_path]
         self.log_view.clear(); self._append_log("$ " + self.sd_cli + " " + " ".join(args))
         self.progress.setRange(0, 0)
-        self.progress.setFormat(f"Апскейл {mult}x (ESRGAN)…" if get_lang() == "ru" else f"Upscaling {mult}x (ESRGAN)…")
+        self.progress.setFormat(tr("st_up", m=mult))
         self._stage = "upscale"
         self.generate_btn.setEnabled(False); self.cancel_btn.setEnabled(True)
         self._start_sd_process(args)
@@ -2587,7 +2653,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._append_log("!! Не удалось запустить процесс.")
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
-            self.progress.setFormat("Ошибка запуска" if get_lang() == "ru" else "Start failed")
+            self.progress.setFormat(tr("start_failed"))
             self._reset_buttons()
 
     def upscale_current_image(self, mult: int = 2) -> None:
@@ -2606,7 +2672,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if ask_yes_no(self, APP_NAME, msg):
                 self.open_model_manager()
             return
-        if len(upscalers) == 1:
+        chosen_up = self.upscaler_combo.currentData() if (hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked() and hasattr(self, "upscaler_combo")) else None
+        if chosen_up and os.path.isfile(chosen_up):
+            up_model, up_mult = chosen_up, mult
+        elif len(upscalers) == 1:
             up_model, up_mult = upscalers[0], mult
         else:
             menu = QtWidgets.QMenu(self)
@@ -2628,12 +2697,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view.clear()
         self._append_log("$ " + self.sd_cli + " " + " ".join(args))
         self.progress.setRange(0, 0)
-        self.progress.setFormat(f"Апскейл {up_mult}x (ESRGAN)…" if is_ru else f"Upscaling {up_mult}x (ESRGAN)…")
+        self.progress.setFormat(tr("st_up", m=up_mult))
         self._stage = "upscale"
         self.generate_btn.setEnabled(False)
-        if hasattr(self, "upscale_2x_btn"):
-            self.upscale_2x_btn.setEnabled(False)
-            self.upscale_4x_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
         self._start_sd_process(args)
 
@@ -2660,9 +2726,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.edit_cur_btn.setEnabled(True)
         self.btn_rot_left.setEnabled(True)
         self.btn_rot_right.setEnabled(True)
-        if hasattr(self, "upscale_2x_btn"):
-            self.upscale_2x_btn.setEnabled(True)
-            self.upscale_4x_btn.setEnabled(True)
         self.copy_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.del_btn.setEnabled(os.path.dirname(os.path.abspath(path)) == os.path.abspath(OUTPUTS_DIR))
@@ -3208,95 +3271,7 @@ class MainWindow(QtWidgets.QMainWindow):
         _refill_pr_editor(0)
         tabs.addTab(tab_pr, "★ Пресеты" if is_ru else "★ Presets")
 
-        tab_help = QtWidgets.QWidget()
-        h_lay = QtWidgets.QVBoxLayout(tab_help)
-        guide = (
-            f"""AM-Studio {APP_VERSION} — Краткое руководство
-
-Нативная студия для локальной генерации и реставрации фото поверх stable-diffusion.cpp (Vulkan / Metal).
-
-1. БЫСТРЫЙ СТАРТ
-• Модели: перейдите на вкладку «⬇ Модели». Для карт 6–8 ГБ — FLUX.2 Klein 4B или SDXL-Turbo; для реставрации и редактирования фото — Fibo 2.0 Edit Turbo.
-• Редактирование и пакетная обработка: перетащите фото в окно или выберите «📂 Папка…» для обработки целой папки.
-
-2. НА ЧТО ВЛИЯЮТ ПАРАМЕТРЫ
-• Steps (Шаги): число шагов прорисовки. Для Turbo и FLUX моделей оптимально 4–6 шагов (больше не улучшит картинку, но замедлит генерацию). Для обычных моделей (FLUX.1 / SD3) — 15–25.
-• CFG: сила следования текстовому промпту. Для Turbo / FLUX.2 / Fibo держите строго 1.0 (высокие значения дают пережжённые цвета).
-• Strength (Сила изменений, в режиме редактирования): от 0.1 до 1.0. При 0.3–0.5 бережно сохраняются черты лица и детали оригинала; при 0.7–0.85 кадр перерисовывается сильнее.
-• Seed (Зерно) и 📌: случайное число композиции. Нажмите 📌, чтобы зафиксировать удачный кадр и доработать промпт без смены ракурса.
-• Авто-апскейл 2x: автоматически увеличивает результат в 2 раза через ESRGAN после генерации.
-
-3. НАСТРОЙКА КОМПОНЕНТОВ (ДЛЯ СТОРОННИХ МОДЕЛЕЙ)
-• VAE: декодер изображения (переводит латентное пространство нейросети в готовую картинку).
-• CLIP-L и T5-XXL / LLM: текстовые энкодеры, отвечающие за понимание вашего промпта.
-• Vision Projector (mmproj): визуальный модуль для моделей редактирования фото (Fibo 2.0 Edit, Qwen-Image-Edit).
-• Связка для FLUX.1 (в т.ч. Krea): VAE = ae.safetensors · CLIP-L = clip_l · LLM = t5xxl · Vision = Не выбрано.
-• Связка для FLUX.2 Klein: VAE = flux2-vae · LLM = Qwen3-4B / 8B · остальные = Не выбрано.
-• Связка для Fibo 2.0 Edit: VAE = flux2-vae · LLM = Qwen3VL-4B · Vision = mmproj-Qwen3VL.
-• Связка для SDXL / SD 1.5: все компоненты = Не выбрано (всё уже вшито внутрь файла модели)."""
-        ) if is_ru else (
-            f"""AM-Studio {APP_VERSION} — Quick Guide
-
-Native studio for local image generation and photo restoration powered by stable-diffusion.cpp (Vulkan / Metal).
-
-1. QUICK START
-• Models: open the «⬇ Models» tab. Use FLUX.2 Klein 4B or SDXL-Turbo for 6–8 GB VRAM; Fibo 2.0 Edit Turbo for photo restoration & editing.
-• Editing & Batch: drop any photo onto the canvas or click «📂 Batch…» to process an entire folder.
-
-2. PARAMETER REFERENCE
-• Steps: denoising iterations. Use 4–6 for Turbo & FLUX.2 models (higher values slow down generation without extra detail), or 15–25 for standard models.
-• CFG: prompt guidance scale. Keep at 1.0 for Turbo / FLUX.2 / Fibo (higher values cause oversaturated artifacts).
-• Strength (Edit mode): 0.1–1.0. Use 0.3–0.5 to preserve original faces and fine details; 0.7–0.85 for stronger creative changes.
-• Seed & 📌: random noise seed controlling composition. Click 📌 to lock a good composition while tweaking the prompt.
-• Auto-upscale 2x: automatically upscales outputs 2x via ESRGAN after generation.
-
-3. COMPONENTS GUIDE (FOR CUSTOM MODELS)
-• VAE: image decoder converting latent tensors into pixels.
-• CLIP-L & T5-XXL / LLM: text encoders that interpret your prompt.
-• Vision Projector (mmproj): visual encoder required only for image-editing models (Fibo 2.0 Edit, Qwen-Image-Edit).
-• FLUX.1 (incl. Krea): VAE = ae.safetensors · CLIP-L = clip_l · LLM = t5xxl · Vision = None.
-• FLUX.2 Klein: VAE = flux2-vae · LLM = Qwen3-4B / 8B · others = None.
-• Fibo 2.0 Edit: VAE = flux2-vae · LLM = Qwen3VL-4B · Vision = mmproj-Qwen3VL.
-• SDXL / SD 1.5: set all components to None (already baked into the checkpoint)."""
-        )
-        tb = QtWidgets.QTextBrowser()
-        tb.setOpenExternalLinks(True)
-        tb.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        tb.setStyleSheet("background: transparent; font-size: 13px; line-height: 1.45;")
-        lines_out = []
-        in_ul = False
-        for raw_l in guide.splitlines():
-            line = raw_l.strip()
-            if not line:
-                if in_ul:
-                    lines_out.append(chr(60) + "/ul" + chr(62))
-                    in_ul = False
-                continue
-            if line.startswith("AM-Studio "):
-                lines_out.append(f"{chr(60)}div style=font-size:15px;font-weight:700;margin-top:0;margin-bottom:6px;{chr(62)}{line}{chr(60)}/div{chr(62)}")
-            elif line[0].isdigit() and ". " in line[:4]:
-                if in_ul:
-                    lines_out.append(chr(60) + "/ul" + chr(62))
-                    in_ul = False
-                lines_out.append(f"{chr(60)}div style=font-size:13.5px;font-weight:700;margin-top:14px;margin-bottom:6px;{chr(62)}{line}{chr(60)}/div{chr(62)}")
-            elif line.startswith("• "):
-                if not in_ul:
-                    lines_out.append(f"{chr(60)}ul style=margin-top:2px;margin-bottom:8px;padding-left:20px;{chr(62)}")
-                    in_ul = True
-                item = line[2:]
-                if ":" in item:
-                    k, v = item.split(":", 1)
-                    item = f"{chr(60)}b{chr(62)}{k}:{chr(60)}/b{chr(62)}{v}"
-                lines_out.append(f"{chr(60)}li style=margin-bottom:6px;{chr(62)}{item}{chr(60)}/li{chr(62)}")
-            else:
-                if in_ul:
-                    lines_out.append(chr(60) + "/ul" + chr(62))
-                    in_ul = False
-                lines_out.append(f"{chr(60)}p style=margin-top:4px;margin-bottom:8px;{chr(62)}{line}{chr(60)}/p{chr(62)}")
-        if in_ul:
-            lines_out.append(chr(60) + "/ul" + chr(62))
-        tb.setHtml("".join(lines_out))
-        h_lay.addWidget(tb, 1)
+        tab_help = build_help_tab(APP_VERSION, OUTPUTS_DIR)
         tabs.addTab(tab_help, "? Справка" if is_ru else "? Help")
 
         tabs.setCurrentIndex(max(0, min(3, int(initial_tab))))
@@ -3549,7 +3524,7 @@ Native studio for local image generation and photo restoration powered by stable
             return
         is_ru = get_lang() == "ru"
         if not path:
-            self.hist_lbl.setText("Выберите кадр в ленте" if is_ru else "Select an image in gallery")
+            self.hist_lbl.setText(tr("select_in_gal"))
             self.btn_restore_hist.setEnabled(False)
             return
         rec = self._load_history().get(os.path.basename(path))

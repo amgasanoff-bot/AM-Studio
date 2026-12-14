@@ -84,6 +84,44 @@ MODEL_CATALOG = [
         ],
     },
     {
+        "title_ru": "MiniMax-H3-Image (Q4_K_M · 16–24 ГБ VRAM · Текст и Фото)",
+        "title_en": "MiniMax-H3-Image (Q4_K_M · 16–24 GB VRAM · Text & Photo)",
+        "desc_ru": "Мощная 20B/33B модель для генерации и редактирования по референсам до 16 МП (6 шагов, CFG 1.0). Требует ~33 ГБ на диске.",
+        "desc_en": "Heavy 20B/33B model for generation & multi-reference editing up to 16 MP (6 steps, CFG 1.0). Requires ~33 GB disk space.",
+        "size_ru": "~33.7 ГБ", "size_en": "~33.7 GB",
+        "main_file": "minimax_h3_image_pruned-Q4_K_M.gguf",
+        "files": [
+            ("models", "minimax_h3_image_pruned-Q4_K_M.gguf", f"{HF}/aevionlabs/MiniMax-H3-Image-GGUF/resolve/main/minimax_h3_image_pruned-Q4_K_M.gguf"),
+            ("components", "qwen3vl_32b_minimax_h3-Q4_K_M.gguf", f"{HF}/unsloth/MiniMax-H3-GGUF/resolve/main/qwen3vl_32b_minimax_h3-Q4_K_M.gguf"),
+            ("components", "minimax_h3_image_vae.safetensors", f"{HF}/MiniMaxAI/MiniMax-H3-Image/resolve/main/vae/diffusion_pytorch_model.safetensors"),
+        ],
+    },
+    {
+        "title_ru": "Krea 2 Turbo (Q4_K_M · 10–12 ГБ VRAM · Текст)",
+        "title_en": "Krea 2 Turbo (Q4_K_M · 10–12 GB VRAM · Text)",
+        "desc_ru": "Второе поколение Krea для естественного фотореализма и живого освещения без «пластиковой» кожи (4–6 шагов, CFG 1.0).",
+        "desc_en": "2nd-gen Krea model for natural photorealism and realistic lighting without plastic skin (4–6 steps, CFG 1.0).",
+        "size_ru": "~10.3 ГБ", "size_en": "~10.3 GB",
+        "main_file": "krea2_turbo-Q4_K_M.gguf",
+        "files": [
+            ("models", "krea2_turbo-Q4_K_M.gguf", f"{HF}/vantagewithai/Krea-2-Turbo-GGUF/resolve/main/krea2_turbo-Q4_K_M.gguf"),
+            ("components", "Qwen3VL-4B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf"),
+            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+    },
+    {
+        "title_ru": "Iris-3B Turbo (Q6_K · 6–8 ГБ VRAM · Быстрый Текст)",
+        "title_en": "Iris-3B Turbo (Q6_K · 6–8 GB VRAM · Fast Text)",
+        "desc_ru": "Лёгкая и быстрая пиксельная модель без VAE (4–6 шагов, CFG 1.0). Подходит для видеокарт 6–8 ГБ VRAM.",
+        "desc_en": "Lightweight, fast pixel-space model without VAE (4–6 steps, CFG 1.0). Great for 6–8 GB VRAM GPUs.",
+        "size_ru": "~5.9 ГБ", "size_en": "~5.9 GB",
+        "main_file": "iris-3b-turbo-Q6_K.gguf",
+        "files": [
+            ("models", "iris-3b-turbo-Q6_K.gguf", f"{HF}/python-processing-unit/Iris-3B-Turbo-GGUF/resolve/main/iris-3b-turbo-Q6_K.gguf"),
+            ("components", "Qwen3VL-4B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf"),
+        ],
+    },
+    {
         "title_ru": "FLUX.3 Image Klein 5.6B (Q4_K · 8 ГБ VRAM · Текст и Фото)",
         "title_en": "FLUX.3 Image Klein 5.6B (Q4_K · 8 GB VRAM · Text & Photo)",
         "desc_ru": "Новейшая модель BFL (16 шагов, CFG 1.0): генерация по тексту и редактирование по нескольким фото. Для карт от 8 ГБ.",
@@ -240,7 +278,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.5"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.6"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()

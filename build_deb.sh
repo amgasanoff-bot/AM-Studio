@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION="1.1.5"
+VERSION="1.1.6"
 PKG_DIR="$HOME/AM-Studio-git/pkg/am-studio_${VERSION}_amd64"
 
 rm -rf "$PKG_DIR"
@@ -10,7 +10,7 @@ mkdir -p "$PKG_DIR/usr/bin"
 mkdir -p "$PKG_DIR/usr/lib/am-studio"
 mkdir -p "$PKG_DIR/usr/share/applications"
 
-cp "$HOME/AM-Studio-git/am_studio.py" "$HOME/AM-Studio-git/model_manager.py" "$HOME/AM-Studio-git/i18n.py" "$HOME/AM-Studio-git/presets.py" "$PKG_DIR/usr/lib/am-studio/"
+cp "$HOME/AM-Studio-git/am_studio.py" "$HOME/AM-Studio-git/model_manager.py" "$HOME/AM-Studio-git/i18n.py" "$HOME/AM-Studio-git/presets.py" "$HOME/AM-Studio-git/help_guide.py" "$PKG_DIR/usr/lib/am-studio/"
 cp "$HOME/AM-Studio-git/sd-cli" "$PKG_DIR/usr/lib/am-studio/sd-cli"
 chmod +x "$PKG_DIR/usr/lib/am-studio/sd-cli"
 

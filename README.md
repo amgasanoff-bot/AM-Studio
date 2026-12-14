@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v1.1.5`)
+# AM-Studio (`v1.1.6`)
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Backend](https://img.shields.io/badge/Backend-Vulkan%20%7C%20Metal-orange)
@@ -13,7 +13,7 @@
 
 ---
 
-## Key Features (`v1.1.5`)
+## Key Features (`v1.1.6`)
 
 * **Unified Studio Hub:**
   * Settings, Model Manager, Presets, and Help are integrated into a single streamlined workspace window.
@@ -38,16 +38,16 @@
 
 Download the latest release for your OS from the **[Releases](../../releases)** page:
 
-* **Windows 10 / 11 (`x64`):** Run **`AM-Studio-v1.1.5-Setup.exe`** or unpack the portable `.zip` archive.
+* **Windows 10 / 11 (`x64`):** Run **`AM-Studio-v1.1.6-Setup.exe`** or unpack the portable `.zip` archive.
 * **Ubuntu / Debian / Linux Mint (`amd64`):**
   ```bash
-  sudo apt install ./am-studio_1.1.5_amd64.deb
+  sudo apt install ./am-studio_1.1.6_amd64.deb
   ```
 * **Fedora / ALT Linux / openSUSE / RED OS (`x86_64`):**
   ```bash
-  sudo dnf install ./am-studio-1.1.5-1.x86_64.rpm
+  sudo dnf install ./am-studio-1.1.6-1.x86_64.rpm
   ```
-* **macOS (`Apple Silicon M1–M5`):** Unpack **`AM-Studio-v1.1.5-macos-arm64.zip`** and move `AM-Studio.app` to `Applications`.
+* **macOS (`Apple Silicon M1–M5`):** Unpack **`AM-Studio-v1.1.6-macos-arm64.zip`** and move `AM-Studio.app` to `Applications`.
 
 ---
 

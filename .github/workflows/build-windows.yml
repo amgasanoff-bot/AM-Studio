@@ -45,6 +45,7 @@ jobs:
             --add-data "i18n.py;." `
             --add-data "presets.py;." `
             --add-data "model_manager.py;." `
+            --add-data "help_guide.py;." `
             --add-data "am-studio.svg;." `
             am_studio.py
 

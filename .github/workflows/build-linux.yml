@@ -54,7 +54,7 @@ jobs:
           mkdir -p "$PKG_DIR/usr/share/applications"
           mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
 
-          cp am_studio.py model_manager.py i18n.py presets.py "$PKG_DIR/usr/lib/am-studio/"
+          cp am_studio.py model_manager.py i18n.py presets.py help_guide.py "$PKG_DIR/usr/lib/am-studio/"
           cp sd-cpp/build/bin/sd-cli "$PKG_DIR/usr/lib/am-studio/sd-cli"
           chmod +x "$PKG_DIR/usr/lib/am-studio/sd-cli"
 
