@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION="1.1.6"
+VERSION="1.1.7"
 PKG_DIR="$HOME/AM-Studio-git/pkg/am-studio_${VERSION}_amd64"
 
 rm -rf "$PKG_DIR"
@@ -21,7 +21,7 @@ Section: graphics
 Priority: optional
 Architecture: amd64
 Depends: python3, python3-pyqt6, libvulkan1, mesa-vulkan-drivers
-Homepage: https://github.com/amgasanoff-bot/AM-Studio
+Homepage: https://github.com/amgasanoff/AM-Studio
 Maintainer: Albert <albert@local>
 Description: AM-Studio - Native Linux GUI for stable-diffusion.cpp (Vulkan)
  Fast local AI image generation and photo editing studio optimized for AMD Radeon iGPUs and discrete GPUs via Vulkan.

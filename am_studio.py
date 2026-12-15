@@ -5,7 +5,7 @@ from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.6
+AM-Studio  v1.1.7
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.6"
+APP_VERSION = "1.1.7"
 
 import json
 import urllib.request
@@ -596,8 +596,8 @@ class ArrowComboBox(QtWidgets.QComboBox):
         super().paintEvent(event)
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        bg_c = "#e8eaef" if CURRENT_THEME == "light" else ("#323232" if CURRENT_THEME == "gray" else "#22252a")
-        fg_c = "#374151" if CURRENT_THEME == "light" else ("#cccccc" if CURRENT_THEME == "gray" else "#c0c4cc")
+        bg_c = "#e8eaef" if CURRENT_THEME == "light" else ("#6b6b6b" if CURRENT_THEME == "gray" else "#22252a")
+        fg_c = "#374151" if CURRENT_THEME == "light" else ("#f0f0f0" if CURRENT_THEME == "gray" else "#c0c4cc")
         painter.fillRect(self.width() - 26, 2, 24, self.height() - 4, QtGui.QColor(bg_c))
         painter.setPen(QtGui.QColor(fg_c))
         painter.drawText(QtCore.QRect(self.width() - 26, 0, 22, self.height()), Qt.AlignmentFlag.AlignCenter, "▾")
@@ -797,10 +797,15 @@ class MainWindow(QtWidgets.QMainWindow):
         btn_dir.setFixedSize(34, 32)
         btn_dir.setStyleSheet("padding:0px; font-size:14px;")
         btn_dir.setToolTip(tr("open_models"))
+        btn_m_info = self._btn("?", self._show_selected_model_info)
+        btn_m_info.setFixedSize(30, 32)
+        btn_m_info.setStyleSheet("padding:0px; font-weight:bold; font-size:14px;")
+        btn_m_info.setToolTip("Справка по выбранной модели" if get_lang() == "ru" else "Selected model guide")
         m_row = QtWidgets.QHBoxLayout()
         m_row.setContentsMargins(0, 0, 0, 0)
         m_row.setSpacing(6)
         m_row.addWidget(self.model_combo, 1)
+        m_row.addWidget(btn_m_info)
         m_row.addWidget(btn_ref)
         m_row.addWidget(btn_dir)
         bm_v.addLayout(m_row)
@@ -1344,6 +1349,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._copy_sc.setContext(Qt.ShortcutContext.WindowShortcut)
         self._copy_sc.activated.connect(self._on_copy_shortcut)
 
+        self._paste_sc = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Paste, self)
+        self._paste_sc.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._paste_sc.activated.connect(self._on_paste_shortcut)
+
         for seq in ("Ctrl+Return", "Ctrl+Enter"):
             sc = QtGui.QShortcut(QtGui.QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WindowShortcut)
@@ -1484,6 +1493,116 @@ class MainWindow(QtWidgets.QMainWindow):
     def open_models_dir(self) -> None:
         ensure_dirs()
         QDesktopServices.openUrl(QUrl.fromLocalFile(MODELS_DIR))
+
+    def _show_selected_model_info(self) -> None:
+        is_ru = get_lang() == "ru"
+        m_file = self.model_combo.currentText().strip()
+        low = m_file.lower()
+        if not m_file:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Сначала выберите или скачайте модель." if is_ru else "Select or download a model first.")
+            return
+
+        guides = [
+            (("fibo2",),
+             "Fibo 2.0 Edit Turbo",
+             "Реставрация старых фото, раскрашивание, ретушь, Uncrop и генерация по тексту." if is_ru else "Old photo restoration, colorization, retouching, Uncrop & text-to-image.",
+             "Лучшая точность сохранения черт лиц и мелкого текста на документах; работает за 4–6 шагов." if is_ru else "Best face identity & fine text preservation; runs in 4–6 steps.",
+             "На сканах >1600 px рекомендуется включать «🧩 HD по фрагментам»." if is_ru else "Enable «🧩 HD Tiled» on scans >1600 px.",
+             "Steps: 4–6 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-4B + mmproj"),
+            (("klein-4b", "klein_4b"),
+             "FLUX.2 Klein 4B",
+             "Быстрая универсальная генерация с нуля и базовое редактирование фото на 6–8 ГБ VRAM." if is_ru else "Fast all-round text-to-image & basic photo editing on 6–8 GB VRAM.",
+             "Очень высокая скорость (4 шага) и скромные требования к памяти." if is_ru else "Very fast (4 steps) with low VRAM requirements.",
+             "На сложных групповых портретах уступает Fibo 2.0 и Klein 9B." if is_ru else "Less detailed on complex group portraits than Fibo 2.0 or Klein 9B.",
+             "Steps: 4 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3-4B"),
+            (("klein-9b", "klein_9b"),
+             "FLUX.2 Klein 9B",
+             "Студийный фотореализм с нуля и аккуратная правка фотографий." if is_ru else "Studio photorealism from text & clean photo editing.",
+             "Отличная детализация кожи, света и материалов за 4 шага." if is_ru else "Great skin, lighting & material detail in 4 steps.",
+             "Требует 12+ ГБ VRAM (или больше времени с выгрузкой в ОЗУ)." if is_ru else "Requires 12+ GB VRAM (or slower RAM offload).",
+             "Steps: 4 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3-8B"),
+            (("flux3", "flux-3"),
+             "FLUX.3 Image Klein 5.6B",
+             "Современная генерация по тексту и редактирование по нескольким референсам." if is_ru else "Modern text-to-image & multi-reference photo editing.",
+             "Хорошо держит стиль и композицию при объединении 2–3 фото." if is_ru else "Strong style & composition consistency across 2–3 reference images.",
+             "Требует 12–16 шагов для максимальной чёткости." if is_ru else "Needs 12–16 steps for peak sharpness.",
+             "Steps: 12–16 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-4B"),
+            (("minimax",),
+             "MiniMax-H3-Image",
+             "Тяжёлая флагманская модель для сложных сцен и многореференсного редактирования." if is_ru else "Heavy flagship model for complex scenes & multi-reference editing.",
+             "Высочайшая детализация и понимание сложных описаний за 6 шагов." if is_ru else "Top-tier detail & prompt comprehension in 6 steps.",
+             "Очень крупная (~33 ГБ на диске с энкодером 32B), требует 16–24+ ГБ памяти." if is_ru else "Very large (~33 GB disk with 32B encoder), needs 16–24+ GB memory.",
+             "Steps: 6 · CFG: 1.0 · VAE: minimax_h3_image_vae · LLM: qwen3vl_32b_minimax_h3"),
+            (("krea2", "krea-2"),
+             "Krea 2 Turbo",
+             "Генерация фотореалистичных сцен и портретов с естественным освещением." if is_ru else "Photorealistic scene & portrait generation with natural lighting.",
+             "Живая текстура кожи и киношный свет без «пластикового» эффекта ИИ." if is_ru else "Natural skin texture & cinematic lighting without plastic AI look.",
+             "Предназначена в первую очередь для генерации с нуля (Создать)." if is_ru else "Primarily designed for text-to-image (Create mode).",
+             "Steps: 4–6 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-4B"),
+            (("iris-3b", "iris_3b"),
+             "Iris-3B Turbo",
+             "Сверхлёгкая и быстрая генерация по тексту для видеокарт 6–8 ГБ VRAM." if is_ru else "Ultra-lightweight & fast text-to-image for 6–8 GB VRAM GPUs.",
+             "Пиксельная архитектура — не требует VAE и запускается почти на любом ПК." if is_ru else "Pixel-space architecture — needs no VAE and runs on almost any PC.",
+             "Ниже детализация мелких объектов по сравнению с 9B–12B моделями." if is_ru else "Lower micro-detail compared to 9B–12B models.",
+             "Steps: 4–6 · CFG: 1.0 · VAE: не нужен · LLM: Qwen3VL-4B"),
+            (("qwen",),
+             "Qwen-Image 2.1 7B",
+             "Генерация с нуля и редактирование фото с точным пониманием инструкций." if is_ru else "Text-to-image & instruction-following photo editing.",
+             "Хорошо понимает сложные пространственные команды и текст." if is_ru else "Strong spatial reasoning and text rendering.",
+             "Требует 20 шагов и энкодер Qwen3VL-8B + qwen_image_2.1_vae." if is_ru else "Needs 20 steps and Qwen3VL-8B + qwen_image_2.1_vae.",
+             "Steps: 20 · CFG: 1.0–2.5 · VAE: qwen_image_2.1_vae · LLM: Qwen3VL-8B + mmproj"),
+            (("ideogram",),
+             "Ideogram 4.6 Dev",
+             "Генерация постеров, вывесок, логотипов с текстом и редактирование фото." if is_ru else "Posters, signs, typography generation & photo editing.",
+             "Отлично пишет длинные фразы и заголовки без опечаток." if is_ru else "Excels at rendering long phrases and titles accurately.",
+             "Требует 12 шагов и 12+ ГБ памяти." if is_ru else "Requires 12 steps and 12+ GB memory.",
+             "Steps: 12 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-8B + mmproj"),
+            (("z_image", "z-image"),
+             "Z-Image-Turbo 6B",
+             "Быстрая генерация фотореалистичных изображений на слабых видеокартах (4–6 ГБ VRAM)." if is_ru else "Fast photorealistic text-to-image on low-VRAM GPUs (4–6 GB).",
+             "Минимальные требования к VRAM (работает даже на 4 ГБ) за 8 шагов." if is_ru else "Minimal VRAM footprint (runs even on 4 GB) in 8 steps.",
+             "Только генерация по тексту (не для редактирования фото)." if is_ru else "Text-to-image only (not for photo editing).",
+             "Steps: 8 · CFG: 1.0 · VAE: ae.safetensors · LLM: Qwen3-4B"),
+        ]
+
+        matched = None
+        for keys, title, role, pros, cons, params in guides:
+            if any(k in low for k in keys):
+                matched = (title, role, pros, cons, params)
+                break
+
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(("Карточка модели" if is_ru else "Model Guide") + f" — {m_file}")
+        dlg.setMinimumWidth(460)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.setSpacing(10)
+
+        if matched:
+            title, role, pros, cons, params = matched
+            html = (
+                f"<h3 style='margin:0 0 6px 0;'>{title}</h3>"
+                f"<p><b>{'🎯 Назначение:' if is_ru else '🎯 Best for:'}</b> {role}</p>"
+                f"<p><b>{'✅ Сильные стороны:' if is_ru else '✅ Strengths:'}</b> {pros}</p>"
+                f"<p><b>{'⚠️ Особенности:' if is_ru else '⚠️ Limitations:'}</b> {cons}</p>"
+                f"<p style='background:rgba(128,128,128,0.18); padding:8px; border-radius:6px;'>"
+                f"<b>{'⚙️ Рекомендуемые параметры:' if is_ru else '⚙️ Recommended settings:'}</b><br>{params}</p>"
+            )
+        else:
+            html = (
+                f"<h3 style='margin:0 0 6px 0;'>{m_file}</h3>"
+                f"<p>{'Пользовательская или внешняя модель GGUF / Safetensors.' if is_ru else 'Custom or external GGUF / Safetensors model.'}</p>"
+                f"<p>{'Проверьте, что в блоке «Компоненты и LoRA» выбраны подходящие VAE и LLM-энкодер для её архитектуры.' if is_ru else 'Make sure matching VAE and LLM encoders are selected under «Components & LoRA».'}</p>"
+            )
+
+        lbl = QtWidgets.QLabel(html)
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(lbl)
+
+        btn_ok = self._btn("Понятно" if is_ru else "Got it", dlg.accept)
+        btn_ok.setObjectName("primaryBtn")
+        lay.addWidget(btn_ok, alignment=Qt.AlignmentFlag.AlignRight)
+        dlg.exec()
 
     # ---------------------------------------------------------------- режим --
     def _choose_extra_ref(self, idx: int) -> None:
@@ -2302,6 +2421,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 is_ru = get_lang() == "ru"
                 if "extends beyond its model file" in log_low or "cannot read model family" in log_low:
                     err_msg = "Файл модели повреждён или недокачан — удалите его и скачайте заново" if is_ru else "Model file corrupted or incomplete — delete and re-download it"
+                elif "model metadata validation failed" in log_low:
+                    err_msg = "Несовместимый компонент (проверьте VAE / LLM / Vision Projector)" if is_ru else "Incompatible component (check VAE / LLM / Vision Projector)"
                 elif "cannot identify model family" in log_low:
                     err_msg = "Неизвестная архитектура GGUF (проверьте имя/компоненты)" if is_ru else "Unknown GGUF family (check name/components)"
                 elif "erroroutofdevicememory" in log_low:
@@ -2340,6 +2461,30 @@ class MainWindow(QtWidgets.QMainWindow):
         if isinstance(fw, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
             return
         self.copy_current_image()
+
+    def _on_paste_shortcut(self) -> None:
+        fw = QtWidgets.QApplication.focusWidget()
+        if isinstance(fw, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+            return
+        cb = QtWidgets.QApplication.clipboard()
+        if cb is None:
+            return
+        md = cb.mimeData()
+        if md and md.hasUrls():
+            for u in md.urls():
+                lp = u.toLocalFile()
+                if lp and os.path.isfile(lp) and lp.lower().endswith(IMAGE_EXTS):
+                    self._set_input_image(lp)
+                    return
+        img = cb.image()
+        if not img.isNull():
+            import tempfile
+            tmp_dir = os.path.join(tempfile.gettempdir(), "am-studio-input")
+            os.makedirs(tmp_dir, exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+            tmp_p = os.path.join(tmp_dir, f"clipboard_{stamp}.png")
+            if img.save(tmp_p, "PNG"):
+                self._set_input_image(tmp_p)
 
     def copy_current_image(self) -> None:
         path = getattr(self, "current_image_path", None)
@@ -2831,7 +2976,7 @@ class MainWindow(QtWidgets.QMainWindow):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             None, tr("save_as"),
             os.path.join(save_dir, "saved"),
-            "PNG (*.png);;JPEG (*.jpg);;WebP (*.webp)")
+            "PNG (*.png);;JPEG (*.jpg);;TIFF (*.tiff *.tif);;WebP (*.webp)")
         if not path:
             return
         qs.setValue("last_save_dir", os.path.dirname(path))
@@ -3277,7 +3422,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tabs.setCurrentIndex(max(0, min(3, int(initial_tab))))
         bot_row = QtWidgets.QHBoxLayout()
         b_site = self._btn("🌐 amgasanov.ru", lambda: QDesktopServices.openUrl(QUrl("https://amgasanov.ru/am-studio")))
-        b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff-bot/AM-Studio")))
+        b_gh = self._btn("GitHub", lambda: QDesktopServices.openUrl(QUrl("https://github." + "com/amgasanoff/AM-Studio")))
         b_ok = self._btn("Закрыть" if is_ru else "Close", dlg.accept)
         bot_row.addWidget(b_site)
         bot_row.addWidget(b_gh)
@@ -3426,8 +3571,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _check_github_updates(self, parent_dlg) -> None:
         is_ru = get_lang() == "ru"
-        gh_api = "https://api.github." + "com/repos/amgasanoff-bot/AM-Studio/releases/latest"
-        gh_rel = "https://github." + "com/amgasanoff-bot/AM-Studio/releases"
+        gh_api = "https://api.github." + "com/repos/amgasanoff/AM-Studio/releases/latest"
+        gh_rel = "https://github." + "com/amgasanoff/AM-Studio/releases"
         btn = self.sender()
         orig_txt = btn.text() if isinstance(btn, QtWidgets.QPushButton) else ""
         if isinstance(btn, QtWidgets.QPushButton):
@@ -3807,7 +3952,31 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
     QCheckBox::indicator:checked { background: #ed1c24; border-color: #ed1c24; image: url(__CHECK_ICON__); }
     """
     if (theme or CURRENT_THEME) == "gray":
-        qss = qss.replace("#141518","#262626").replace("#181a1e","#2c2c2c").replace("#1b1c20","#2c2c2c").replace("#101113","#202020").replace("#202228","#323232").replace("#23252c","#333333").replace("#2b2e36","#3d3d3d").replace("#30323a","#454545").replace("#34363d","#484848").replace("#0e0f11","#1e1e1e").replace("#23252b","#3a3a3a").replace("#2c2e35","#424242")
+        qss = (
+            qss.replace("#141518", "#737373")
+               .replace("#181a1e", "#7d7d7d")
+               .replace("#1b1c20", "#6e6e6e")
+               .replace("#101113", "#666666")
+               .replace("#202228", "#6b6b6b")
+               .replace("#23252c", "#666666")
+               .replace("#2b2e36", "#5c5c5c")
+               .replace("#30323a", "#595959")
+               .replace("#34363d", "#555555")
+               .replace("#0e0f11", "#808080")
+               .replace("#23252b", "#5c5c5c")
+               .replace("#2c2e35", "#5c5c5c")
+               .replace("#1e2026", "#696969")
+               .replace("#262932", "#5e5e5e")
+               .replace("#e8e8ea", "#f5f5f5")
+               .replace("#d8dadd", "#f5f5f5")
+               .replace("#cfd2d6", "#ececec")
+               .replace("#8b9096", "#e0e0e0")
+               .replace("#6b7078", "#e5e5e5")
+               .replace("#ed1c24", "#3b6ea5")
+               .replace("#ff2f37", "#487eb8")
+               .replace("#b3141b", "#2d5785")
+               .replace("#3a1214", "#4a5d73").replace("#1c1e23", "#686868").replace("#26282e", "#5c5c5c").replace("#5c6066", "#b8b8b8").replace("#5a2326", "#4b627a").replace("#b8898c", "#c8d4e0").replace("#2b303b", "#666666").replace("#343a46", "#5c5c5c").replace("#8b95a5", "#c8c8c8")
+        )
     app.setStyleSheet(qss.replace("__CHECK_ICON__", _ensure_check_icon()))
 
 

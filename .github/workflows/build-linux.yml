@@ -65,7 +65,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Depends: python3, python3-pyqt6, libvulkan1, mesa-vulkan-drivers
-          Homepage: https://github.com/amgasanoff-bot/AM-Studio
+          Homepage: https://github.com/amgasanoff/AM-Studio
           Maintainer: Albert Gasanov <amgasanov@yandex.ru>
           Description: AM-Studio - Native Linux GUI for stable-diffusion.cpp (Vulkan)
            Fast local AI image generation, photo restoration & 4x upscaling studio powered by Vulkan.

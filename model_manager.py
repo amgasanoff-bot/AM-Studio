@@ -278,7 +278,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.6"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.7"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
@@ -304,6 +304,98 @@ class ModelDownloadWorker(QtCore.QThread):
                 self.failed.emit(tr("mm_dl_err").format(fn=fname, err=exc))
                 return
         self.finished_ok.emit(self.entry["main_file"])
+
+class ModelVerifyWorker(QtCore.QThread):
+    progress_changed = QtCore.pyqtSignal(int, str)
+    finished_report = QtCore.pyqtSignal(bool, str)
+
+    def __init__(self, entry: dict, models_dir: str, comp_dir: str):
+        super().__init__()
+        self.entry = entry
+        self.models_dir = models_dir
+        self.comp_dir = comp_dir
+        self._stop = False
+
+    def cancel(self) -> None:
+        self._stop = True
+
+    def _fetch_remote_sha256(self, url: str) -> tuple[str | None, int]:
+        try:
+            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "AM-Studio"})
+            with urllib.request.urlopen(req, timeout=15, context=_SSL_CTX) as r:
+                etag = (r.headers.get("X-Linked-ETag") or r.headers.get("ETag") or "").strip('"').lower()
+                sz = int(r.headers.get("Content-Length") or 0)
+                if len(etag) == 64 and all(c in "0123456789abcdef" for c in etag):
+                    return etag, sz
+                return None, sz
+        except Exception:
+            return None, 0
+
+    def run(self) -> None:
+        import hashlib
+        is_ru = get_lang() == "ru"
+        files = self.entry.get("files", [])
+        lines = []
+        all_ok = True
+        file_infos = []
+        total_bytes = 0
+        for fld, fn, url in files:
+            fp = os.path.join(self.comp_dir if fld == "components" else self.models_dir, fn)
+            sz = os.path.getsize(fp) if os.path.isfile(fp) else 0
+            total_bytes += sz
+            file_infos.append((fn, url, fp, sz))
+
+        done_bytes = 0
+        for fn, url, fp, local_sz in file_infos:
+            if self._stop:
+                self.finished_report.emit(False, "Проверка остановлена." if is_ru else "Verification cancelled.")
+                return
+            if not os.path.isfile(fp) or local_sz == 0:
+                all_ok = False
+                lines.append(f"❌ {fn}: " + ("файл не найден" if is_ru else "file missing"))
+                continue
+
+            self.progress_changed.emit(int(done_bytes * 100 / max(1, total_bytes)), f"SHA256: {fn}…")
+            remote_sha, remote_sz = self._fetch_remote_sha256(url)
+
+            h = hashlib.sha256()
+            try:
+                with open(fp, "rb") as f:
+                    while True:
+                        if self._stop:
+                            self.finished_report.emit(False, "Проверка остановлена." if is_ru else "Verification cancelled.")
+                            return
+                        chunk = f.read(4 * 1024 * 1024)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                        done_bytes += len(chunk)
+                        pct = min(99, int(done_bytes * 100 / max(1, total_bytes)))
+                        self.progress_changed.emit(pct, f"SHA256: {fn} ({pct}%)")
+            except OSError as exc:
+                all_ok = False
+                lines.append(f"❌ {fn}: {exc}")
+                continue
+
+            local_sha = h.hexdigest().lower()
+            if remote_sha:
+                if local_sha == remote_sha:
+                    lines.append(f"✅ {fn}" + chr(10) + "    SHA256: {local_sha[:16]}…{local_sha[-8:]} (OK)")
+                else:
+                    all_ok = False
+                    lines.append(
+                        f"❌ {fn}: " + ("ХЕШ НЕ СОВПАДАЕТ (файл повреждён)!" if is_ru else "SHA256 MISMATCH (corrupted)!") +
+                        chr(10) + f"    Local:  {local_sha[:16]}…" + chr(10) + f"    Server: {remote_sha[:16]}…"
+                    )
+            elif remote_sz > 0 and local_sz != remote_sz:
+                all_ok = False
+                lines.append(f"❌ {fn}: " + (f"размер {local_sz} != {remote_sz}" if is_ru else f"size {local_sz} != {remote_sz}"))
+            else:
+                lines.append(f"✅ {fn}" + chr(10) + "    SHA256: {local_sha[:16]}…{local_sha[-8:]}")
+
+        self.progress_changed.emit(100, "SHA256 OK" if all_ok else ("Найдены ошибки" if is_ru else "Errors found"))
+        self.finished_report.emit(all_ok, (chr(10)*2).join(lines))
+
 
 class ModelManagerDialog(QtWidgets.QDialog):
     def __init__(self, parent, models_dir: str, comp_dir: str):
@@ -336,17 +428,20 @@ class ModelManagerDialog(QtWidgets.QDialog):
         self.btn_del.clicked.connect(self._delete_model)
         self.btn_stop = QtWidgets.QPushButton(tr("mm_btn_cancel"))
         self.btn_stop.setVisible(False)
-        self.btn_stop.clicked.connect(lambda: self.worker.cancel() if self.worker else None)
+        self.btn_verify = QtWidgets.QPushButton("🔍 SHA256")
+        self.btn_verify.setToolTip("Проверить целостность (SHA256) файлов модели" if get_lang() == "ru" else "Verify SHA256 checksums of model files")
+        self.btn_verify.clicked.connect(self._verify_model)
+        self.btn_stop.clicked.connect(lambda: (self.worker.cancel() if self.worker else None, getattr(self, "v_worker", None).cancel() if getattr(self, "v_worker", None) else None))
         self.btn_close = QtWidgets.QPushButton(tr("mm_btn_close"))
         self.btn_close.clicked.connect(self.reject)
-        for b in (self.btn_dl, self.btn_del, self.btn_stop, self.btn_close):
+        for b in (self.btn_dl, self.btn_verify, self.btn_del, self.btn_stop, self.btn_close):
             b.setMinimumHeight(32)
             row.addWidget(b)
         v.addLayout(row)
         self._fill()
 
     def is_downloading(self) -> bool:
-        return bool(self.worker is not None and self.worker.isRunning())
+        return bool((self.worker is not None and self.worker.isRunning()) or (getattr(self, "v_worker", None) is not None and self.v_worker.isRunning()))
 
     def closeEvent(self, event) -> None:
         if self.is_downloading():
@@ -389,7 +484,10 @@ class ModelManagerDialog(QtWidgets.QDialog):
             self.btn_dl.setEnabled(not ok and not self.is_downloading())
             base_d = self.comp_dir if e["files"][0][0] == "components" else self.models_dir
             main_fp = os.path.join(base_d, e["main_file"])
-            self.btn_del.setEnabled(os.path.isfile(main_fp) and not self.is_downloading())
+            has_main = os.path.isfile(main_fp)
+            self.btn_del.setEnabled(has_main and not self.is_downloading())
+            if hasattr(self, "btn_verify"):
+                self.btn_verify.setEnabled(has_main and not self.is_downloading())
 
     def _delete_model(self) -> None:
         it = self.lw.currentItem()
@@ -440,3 +538,31 @@ class ModelManagerDialog(QtWidgets.QDialog):
         self.lbl.setText(msg)
         self._upd()
         QtWidgets.QMessageBox.warning(self, "AM-Studio", msg)
+
+    def _verify_model(self) -> None:
+        it = self.lw.currentItem()
+        if not it or self.is_downloading():
+            return
+        e = it.data(Qt.ItemDataRole.UserRole)
+        self.btn_dl.setEnabled(False)
+        self.btn_del.setEnabled(False)
+        self.btn_verify.setEnabled(False)
+        self.btn_close.setEnabled(False)
+        self.btn_stop.setVisible(True)
+        self.pb.setVisible(True)
+        self.pb.setValue(0)
+        self.v_worker = ModelVerifyWorker(e, self.models_dir, self.comp_dir)
+        self.v_worker.progress_changed.connect(lambda p, t: (self.pb.setValue(p), self.lbl.setText(t)))
+        self.v_worker.finished_report.connect(self._verify_done)
+        self.v_worker.start()
+
+    def _verify_done(self, ok: bool, report: str) -> None:
+        is_ru = get_lang() == "ru"
+        self.btn_stop.setVisible(False)
+        self.btn_close.setEnabled(True)
+        self._upd()
+        title = ("Проверка SHA256 — Всё чисто" if is_ru else "SHA256 Check — All OK") if ok else ("Проверка SHA256 — Ошибка" if is_ru else "SHA256 Check — Failed")
+        if ok:
+            QtWidgets.QMessageBox.information(self, title, report)
+        else:
+            QtWidgets.QMessageBox.warning(self, title, report)

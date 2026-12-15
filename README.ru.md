@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v1.1.6`)
+# AM-Studio (`v1.1.7`)
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Backend](https://img.shields.io/badge/Backend-Vulkan_+_Metal-orange)
@@ -13,7 +13,7 @@
 
 ---
 
-## Основные возможности (v1.1.6)
+## Основные возможности (v1.1.7)
 - **Трёхрежимный интерфейс (`Создать` · `Редактировать` · `Апскейл`):** компактное окно, которое автоматически скрывает лишние параметры при генерации по тексту, редактировании фото или обычном увеличении `2x` / `4x`.
 - **Встроенный менеджер моделей (установка в 1 клик):** скачивание готовых GGUF-квантов прямо внутри студии (**Fibo 2.0 Edit Turbo**, **FLUX.2 Klein 4B / 9B**, **FLUX.3 Klein 5.6B**, **MiniMax-H3-Image**, **Krea 2 Turbo**, **Iris-3B Turbo**, **Ideogram 4.6**, **Z-Image-Turbo**, **Qwen-Image Edit**), энкодеров, VAE и апскейлеров (**Sber Real-ESRGAN x4**, **Real-ESRGAN x4+**, **4x-UltraSharp**).
 - **Реставрация, несколько референсов и Uncrop:** встроенные и пользовательские пресеты (`presets.json`) для восстановления и раскрашивания старых фото, удаления объектов, расширения границ кадра (**Uncrop**), поддержки **LoRA** и объединения до **3 референс-фото**.
@@ -25,16 +25,16 @@
 
 Скачайте сборку под вашу систему на странице **[Releases](../../releases)**:
 
-* **Windows 10 / 11 (`x64`):** Запустите установщик **`AM-Studio-v1.1.6-Setup.exe`** или распакуйте portable-архив `.zip`.
+* **Windows 10 / 11 (`x64`):** Запустите установщик **`AM-Studio-v1.1.7-Setup.exe`** или распакуйте portable-архив `.zip`.
 * **Ubuntu / Debian / Linux Mint (`amd64`):**
   ```bash
-  sudo apt install ./am-studio_1.1.6_amd64.deb
+  sudo apt install ./am-studio_1.1.7_amd64.deb
   ```
 * **Fedora / ALT Linux / openSUSE / RED OS (`x86_64`):**
   ```bash
-  sudo dnf install ./am-studio-1.1.6-1.x86_64.rpm
+  sudo dnf install ./am-studio-1.1.7-1.x86_64.rpm
   ```
-* **macOS (`Apple Silicon M1–M5`):** Распакуйте **`AM-Studio-v1.1.6-macos-arm64.zip`** и перенесите `AM-Studio.app` в папку «Программы».
+* **macOS (`Apple Silicon M1–M5`):** Распакуйте **`AM-Studio-v1.1.7-macos-arm64.zip`** и перенесите `AM-Studio.app` в папку «Программы».
 
 ---
 
