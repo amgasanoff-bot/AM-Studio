@@ -278,7 +278,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.7"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.8"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
@@ -320,13 +320,31 @@ class ModelVerifyWorker(QtCore.QThread):
         self._stop = True
 
     def _fetch_remote_sha256(self, url: str) -> tuple[str | None, int]:
+        import json
+        try:
+            marker = "/resolve/main/"
+            if marker in url and "huggingface." in url:
+                left, rel_path = url.split(marker, 1)
+                parts = left.rstrip("/").split("/")
+                repo_id = "/".join(parts[-2:])
+                api_url = f"{HF}/api/models/{repo_id}?blobs=true"
+                req = urllib.request.Request(api_url, headers={"User-Agent": "AM-Studio"})
+                with urllib.request.urlopen(req, timeout=15, context=_SSL_CTX) as r:
+                    info = json.loads(r.read().decode("utf-8"))
+                for sib in info.get("siblings", []):
+                    if sib.get("rfilename") == rel_path:
+                        lfs = sib.get("lfs") or {}
+                        sha = (lfs.get("sha256") or "").strip().lower()
+                        sz = int(lfs.get("size") or sib.get("size") or 0)
+                        if len(sha) == 64 and all(c in "0123456789abcdef" for c in sha):
+                            return sha, sz
+                        return None, sz
+        except Exception:
+            pass
         try:
             req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "AM-Studio"})
             with urllib.request.urlopen(req, timeout=15, context=_SSL_CTX) as r:
-                etag = (r.headers.get("X-Linked-ETag") or r.headers.get("ETag") or "").strip('"').lower()
                 sz = int(r.headers.get("Content-Length") or 0)
-                if len(etag) == 64 and all(c in "0123456789abcdef" for c in etag):
-                    return etag, sz
                 return None, sz
         except Exception:
             return None, 0
