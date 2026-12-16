@@ -640,6 +640,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 cb.setCurrentIndex(0)
             pick(self.vae_combo, "flux2")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
+        elif ("flux1" in model_name or "flux.1" in model_name) and ("krea" in model_name):
+            for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
+                cb.setCurrentIndex(0)
+            pick(self.vae_combo, "ae.safetensors")
+            pick(self.llm_combo, "qwen3vl-4b", "mmproj")
         elif "krea2" in model_name or "krea-2" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
@@ -663,8 +668,12 @@ class MainWindow(QtWidgets.QMainWindow):
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
             pick(self.vae_combo, "qwen")
-            pick(self.llm_combo, "qwen3vl-8b", "mmproj")
-            pick(self.llmvision_combo, "mmproj-qwen3vl-8b")
+            if any(k in model_name for k in ("2509", "2511", "1.0", "1_0")) and ("2.1" not in model_name) and ("2_1" not in model_name):
+                pick(self.llm_combo, "qwen2.5", "mmproj")
+                pick(self.llmvision_combo, "mmproj-qwen2.5")
+            else:
+                pick(self.llm_combo, "qwen3vl-8b", "mmproj")
+                pick(self.llmvision_combo, "mmproj-qwen3vl-8b")
         elif "ideogram" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
