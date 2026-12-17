@@ -16,35 +16,38 @@ jobs:
       - name: Checkout AM-Studio
         uses: actions/checkout@v4
 
-      - name: Install build dependencies (Vulkan, CMake, glslc, alien)
+      - name: Install packaging tools (alien, fakeroot, unzip)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake git ninja-build libvulkan-dev glslang-tools spirv-tools spirv-headers alien fakeroot dpkg-dev
-          git clone --depth 1 https://github.com/google/shaderc.git /tmp/shaderc
-          cd /tmp/shaderc && ./utils/git-sync-deps
-          cmake -S /tmp/shaderc -B /tmp/shaderc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON
-          sudo cmake --build /tmp/shaderc/build --target glslc --target install -j$(nproc)
+          sudo apt-get install -y alien fakeroot dpkg-dev unzip curl python3
 
-      - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
+      - name: Download latest stable-diffusion.cpp Linux Ubuntu 24.04 Vulkan binary
         run: |
-          git clone --recursive --depth 1 --branch master-1247-bb5af6a https://github.com/leejet/stable-diffusion.cpp.git sd-cpp
-          cmake -S sd-cpp -B sd-cpp/build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DSD_VULKAN=ON \
-            -DSD_BUILD_EXAMPLES=ON \
-            -DGGML_NATIVE=OFF \
-            -DGGML_AVX2=ON \
-            -DGGML_AVX512=OFF \
-            -DGGML_AVX512_VBMI=OFF \
-            -DGGML_AVX512_VNNI=OFF \
-            -DGGML_AVX512_BF16=OFF
-          cmake --build sd-cpp/build --target sd-cli -j$(nproc)
-          strip sd-cpp/build/bin/sd-cli
-          ldd --version | head -n 1
+          python3 - << 'PY'
+          import urllib.request, json
+
+          api = "https://api.github." + "com/repos/leejet/stable-diffusion.cpp/releases?per_page=5"
+          req = urllib.request.Request(api, headers={"User-Agent": "AM-Studio"})
+          rels = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+          dl_url, name = None, None
+          for r in rels:
+              for a in r.get("assets", []):
+                  n = a.get("name", "")
+                  if "Linux-Ubuntu-24.04-x86_64-vulkan.zip" in n:
+                      dl_url, name = a["browser_download_url"], n
+                      break
+              if dl_url:
+                  break
+          assert dl_url, "Linux Vulkan binary asset not found"
+          print("Downloading", name)
+          urllib.request.urlretrieve(dl_url, "sd-linux-vulkan.zip")
+          PY
+          mkdir -p sd-bin
+          unzip -q sd-linux-vulkan.zip -d sd-bin
 
       - name: Package .deb and .rpm
         run: |
-          VERSION=$(grep -oP 'APP_VERSION\s*=\s*"\K[^"]+' am_studio.py || echo "0.6.1")
+          VERSION=$(grep -oP 'APP_VERSION\s*=\s*"\K[^"]+' am_studio.py || echo "1.1.10")
           PKG_DIR="$PWD/pkg/am-studio_${VERSION}_amd64"
 
           rm -rf "$PKG_DIR"
@@ -55,8 +58,11 @@ jobs:
           mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
 
           cp am_studio.py model_manager.py i18n.py presets.py help_guide.py "$PKG_DIR/usr/lib/am-studio/"
-          cp sd-cpp/build/bin/sd-cli "$PKG_DIR/usr/lib/am-studio/sd-cli"
+          SD_CLI=$(find sd-bin -type f -name "sd-cli" | head -n 1)
+          test -n "$SD_CLI"
+          cp "$SD_CLI" "$PKG_DIR/usr/lib/am-studio/sd-cli"
           chmod +x "$PKG_DIR/usr/lib/am-studio/sd-cli"
+          find sd-bin -type f -name "*.so*" -exec cp -P {} "$PKG_DIR/usr/lib/am-studio/" \; || true
 
           cat << CTRL > "$PKG_DIR/DEBIAN/control"
           Package: am-studio
@@ -65,7 +71,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Depends: python3, python3-pyqt6, libvulkan1, mesa-vulkan-drivers
-          Homepage: https://github.com/amgasanoff/AM-Studio
+          Homepage: https://github.com
           Maintainer: Albert Gasanov <amgasanov@yandex.ru>
           Description: AM-Studio - Native Linux GUI for stable-diffusion.cpp (Vulkan)
            Fast local AI image generation, photo restoration & 4x upscaling studio powered by Vulkan.
@@ -73,6 +79,7 @@ jobs:
 
           cat << 'BIN' > "$PKG_DIR/usr/bin/am-studio"
           #!/bin/bash
+          export LD_LIBRARY_PATH="/usr/lib/am-studio:${LD_LIBRARY_PATH}"
           exec python3 /usr/lib/am-studio/am_studio.py "$@"
           BIN
           chmod +x "$PKG_DIR/usr/bin/am-studio"
@@ -80,34 +87,28 @@ jobs:
           cat << 'DESK' > "$PKG_DIR/usr/share/applications/am-studio.desktop"
           [Desktop Entry]
           Name=AM-Studio
-          Comment=Local AI image generation and photo restoration (Vulkan)
-          Exec=am-studio
+          Comment=Local AI Image Generation, Photo Restoration & Upscaling (Vulkan)
+          Exec=/usr/bin/am-studio
           Icon=am-studio
           Terminal=false
           Type=Application
-          Categories=Graphics;2DGraphics;RasterGraphics;
-          Keywords=AI;Stable Diffusion;Vulkan;Image;
+          Categories=Graphics;Photography;
+          StartupWMClass=am_studio.py
           DESK
 
           cp am-studio.svg "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/am-studio.svg"
 
-          dpkg-deb --build "$PKG_DIR" "am-studio_${VERSION}_amd64.deb"
-          sudo alien -r -k "am-studio_${VERSION}_amd64.deb"
-          sudo chown $USER:$USER *.rpm
-          ls -lh *.deb *.rpm
+          mkdir -p dist-linux
+          dpkg-deb --build --root-owner-group "$PKG_DIR" "dist-linux/am-studio_${VERSION}_amd64.deb"
 
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: am-studio-linux-glibc239
-          path: |
-            am-studio_*_amd64.deb
-            am-studio-*.x86_64.rpm
+          cd dist-linux
+          sudo alien --to-rpm --scripts "am-studio_${VERSION}_amd64.deb"
+          sudo chown -R $(id -u):$(id -g) .
+          ls -lh
 
       - name: Upload Linux packages to GitHub Release
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            am-studio_*_amd64.deb
-            am-studio-*.x86_64.rpm
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" dist-linux/*.deb dist-linux/*.rpm --clobber

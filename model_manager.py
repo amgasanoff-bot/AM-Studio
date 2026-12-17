@@ -93,7 +93,7 @@ MODEL_CATALOG = [
         "files": [
             ("models", "minimax_h3_image_pruned-Q4_K_M.gguf", f"{HF}/aevionlabs/MiniMax-H3-Image-GGUF/resolve/main/minimax_h3_image_pruned-Q4_K_M.gguf"),
             ("components", "qwen3vl_32b_minimax_h3-Q4_K_M.gguf", f"{HF}/unsloth/MiniMax-H3-GGUF/resolve/main/qwen3vl_32b_minimax_h3-Q4_K_M.gguf"),
-            ("components", "minimax_h3_image_vae.safetensors", f"{HF}/MiniMaxAI/MiniMax-H3-Image/resolve/main/vae/diffusion_pytorch_model.safetensors"),
+            ("components", "minimax_h3_image_vae_fp16.safetensors", f"{HF}/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors"),
         ],
     },
     {
@@ -278,7 +278,7 @@ class ModelDownloadWorker(QtCore.QThread):
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.9"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.10"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()

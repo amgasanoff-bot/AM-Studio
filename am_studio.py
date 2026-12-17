@@ -5,7 +5,7 @@ from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.9
+AM-Studio  v1.1.10
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.9"
+APP_VERSION = "1.1.10"
 
 import json
 import urllib.request
@@ -1571,7 +1571,7 @@ class MainWindow(QtWidgets.QMainWindow):
              "Тяжёлая флагманская модель для сложных сцен и многореференсного редактирования." if is_ru else "Heavy flagship model for complex scenes & multi-reference editing.",
              "Высочайшая детализация и понимание сложных описаний за 6 шагов." if is_ru else "Top-tier detail & prompt comprehension in 6 steps.",
              "Очень крупная (~33 ГБ на диске с энкодером 32B), требует 16–24+ ГБ памяти." if is_ru else "Very large (~33 GB disk with 32B encoder), needs 16–24+ GB memory.",
-             "Steps: 6 · CFG: 1.0 · VAE: minimax_h3_image_vae · LLM: qwen3vl_32b_minimax_h3"),
+             "Steps: 6 · CFG: 1.0 · VAE: minimax_h3_image_vae_fp16_fp16 · LLM: qwen3vl_32b_minimax_h3"),
             (("krea2", "krea-2"),
              "Krea 2 Turbo",
              "Генерация фотореалистичных сцен и портретов с естественным освещением." if is_ru else "Photorealistic scene & portrait generation with natural lighting.",
@@ -2278,6 +2278,10 @@ class MainWindow(QtWidgets.QMainWindow):
                                 args += ["-r", eff_r]
             else:
                 args += ["-i", eff_in, "--strength", f"{strength}"]
+        if "minimax" in os.path.basename(model).lower():
+            args += ["--sampling-method", "euler", "--sigmas", "minimax-h3-image"]
+        if "minimax" in os.path.basename(model).lower():
+            args += ["--sampling-method", "euler", "--sigmas", "minimax-h3-image"]
         if vae:
             args += ["--vae", vae]
         if clip:
