@@ -5,7 +5,7 @@ from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.8
+AM-Studio  v1.1.9
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.8"
+APP_VERSION = "1.1.9"
 
 import json
 import urllib.request
@@ -697,6 +697,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.current_image_path: str | None = None
         self.current_pixmap: QPixmap | None = None
         self._progress_done = False
+        self._gen_id = 0
+        self._gen_id = getattr(self, "_gen_id", 0) + 1
         self._batch_active = False
         self._batch_files = []
         self._batch_queue = []
@@ -2064,13 +2066,14 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             tiles = st.get("done_tiles", [])
             if tiles:
+                from array import array
                 from PIL import Image
                 W, H = st["W"], st["H"]
                 ov = 192
-                acc_r = [0.0] * (W * H)
-                acc_g = [0.0] * (W * H)
-                acc_b = [0.0] * (W * H)
-                acc_w = [0.0] * (W * H)
+                acc_r = array("f", [0.0]) * (W * H)
+                acc_g = array("f", [0.0]) * (W * H)
+                acc_b = array("f", [0.0]) * (W * H)
+                acc_w = array("f", [0.0]) * (W * H)
                 for t in tiles:
                     if not os.path.isfile(t["out"]):
                         continue
@@ -2281,6 +2284,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # -------------------------------------------------------------- process --
     def _read_output(self) -> None:
+        if self.sender() is not None and self.sender().property("gen_id") != getattr(self, "_gen_id", 0):
+            return
         try:
             data = bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
         except Exception:
@@ -2325,7 +2330,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.progress.setRange(0, 0)
             self.progress.setFormat(tr("st_vae"))
             return
-        if getattr(self, "_stage", "load") == "sample" or "it/s" in low or "s/it" in low:
+        if "it/s" in low or "s/it" in low:
             m = re.search(r"(\d+)\s*/\s*(\d+)", line)
             if m:
                 cur, tot = int(m.group(1)), int(m.group(2))
@@ -2344,6 +2349,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
 
     def _on_error(self, err) -> None:
+        if self.sender() is not None and self.sender().property("gen_id") != getattr(self, "_gen_id", 0):
+            return
         if getattr(self, "_tile_state", None):
             shutil.rmtree(self._tile_state.get("tmp_dir", ""), ignore_errors=True)
             self._tile_state = None
@@ -2355,7 +2362,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reset_buttons()
 
     def _on_finished(self, code, exit_status) -> None:
-        if self.sender() is not None and self.sender() is not getattr(self, "process", None):
+        if self.sender() is not None and (self.sender() is not getattr(self, "process", None) or self.sender().property("gen_id") != getattr(self, "_gen_id", 0)):
             return
         self.progress.setRange(0, 100)
         self.progress.setValue(100 if exit_status == QProcess.ExitStatus.NormalExit else 0)
@@ -2434,6 +2441,35 @@ class MainWindow(QtWidgets.QMainWindow):
                     err_msg = "Несовместимый компонент (проверьте VAE / LLM / Vision Projector)" if is_ru else "Incompatible component (check VAE / LLM / Vision Projector)"
                 elif "cannot identify model family" in log_low:
                     err_msg = "Неизвестная архитектура GGUF (проверьте имя/компоненты)" if is_ru else "Unknown GGUF family (check name/components)"
+                elif "ram weight capacity exceeded" in log_low:
+                    err_msg = "Нехватка ОЗУ (RAM) — закройте браузер или увеличьте файл подкачки" if is_ru else "Out of system RAM — close heavy apps or increase pagefile/swap"
+                    m_ram = re.search(r"requested\s+(\d+)\s+bytes,\s+(\d+)\s+bytes\s+available", log_low)
+                    if m_ram:
+                        req_gb = int(m_ram.group(1)) / (1024 ** 3)
+                        avail_gb = int(m_ram.group(2)) / (1024 ** 3)
+                        detail = (
+                            f"Энкодеру модели потребовалось {req_gb:.2f} ГБ свободной оперативной памяти, а доступно было только {avail_gb:.2f} ГБ.\n\n"
+                            "Что можно сделать:\n"
+                            "• Закройте браузер и другие тяжёлые программы.\n"
+                            "• Увеличьте файл подкачки (Pagefile / Swap) до 8–16 ГБ.\n"
+                            "• Либо выберите более лёгкую модель (FLUX.2 Klein 4B / Z-Image-Turbo)."
+                        ) if is_ru else (
+                            f"The model encoder requested {req_gb:.2f} GB of free system RAM, but only {avail_gb:.2f} GB was available.\n\n"
+                            "How to fix:\n"
+                            "• Close your browser and other heavy applications.\n"
+                            "• Increase your system Pagefile / Swap size to 8–16 GB.\n"
+                            "• Or switch to a lighter model (FLUX.2 Klein 4B / Z-Image-Turbo)."
+                        )
+                    else:
+                        detail = (
+                            "Недостаточно свободной оперативной памяти (RAM) для загрузки энкодера модели.\n"
+                            "Закройте лишние программы или увеличьте файл подкачки (8–16 ГБ)."
+                        ) if is_ru else (
+                            "Not enough free system RAM to load the model encoder.\n"
+                            "Close heavy applications or increase your system pagefile/swap (8–16 GB)."
+                        )
+                    if not getattr(self, "_batch_active", False):
+                        QtWidgets.QMessageBox.warning(self, APP_NAME, detail)
                 elif "erroroutofdevicememory" in log_low:
                     err_msg = "Лимит VRAM Vulkan — выберите 768×768 / 512×512 или CPU в ⚙" if is_ru else "Vulkan VRAM limit — use 768×768 / 512×512 or CPU in ⚙"
                 elif "out of memory" in log_low or "errordevicelost" in log_low or "alloc" in log_low:
@@ -2772,7 +2808,8 @@ class MainWindow(QtWidgets.QMainWindow):
         upscalers = self._list_upscalers()
         if not upscalers:
             return
-        up_model = upscalers[0]
+        chosen = self.upscaler_combo.currentData() if hasattr(self, "upscaler_combo") else None
+        up_model = chosen if (chosen and os.path.isfile(chosen)) else upscalers[0]
         src_path = self._prepare_edit_input(src_file, allow_downscale=False)
         self._upscale_src, self._upscale_mult = src_file, mult
         self._upscale_model_name = os.path.basename(up_model).lower()
@@ -2793,7 +2830,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._append_log("[Error] sd-cli не найден.")
             return
         self._cleanup_process()
+        self._gen_id = getattr(self, "_gen_id", 0) + 1
         self.process = QProcess(self)
+        self.process.setProperty("gen_id", self._gen_id)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyRead.connect(self._read_output)
         self.process.finished.connect(self._on_finished)
