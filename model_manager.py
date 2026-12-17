@@ -106,7 +106,7 @@ MODEL_CATALOG = [
         "files": [
             ("models", "krea2_turbo-Q4_K_M.gguf", f"{HF}/vantagewithai/Krea-2-Turbo-GGUF/resolve/main/krea2_turbo-Q4_K_M.gguf"),
             ("components", "Qwen3VL-4B-Instruct-Q4_K_M.gguf", f"{HF}/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf"),
-            ("components", "flux2-vae.safetensors", f"{HF}/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors"),
+            ("components", "qwen_image_vae.safetensors", f"{HF}/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors"),
         ],
     },
     {

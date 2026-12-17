@@ -566,6 +566,33 @@ class CompareImageView(QtWidgets.QLabel):
         pt.end()
 
 
+class ArrowSpinBox(QtWidgets.QSpinBox):
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        col = QtGui.QColor("#374151") if CURRENT_THEME == "light" else QtGui.QColor("#cfd2d6")
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(col)
+        w, h = self.width(), self.height()
+        cx = w - 13
+        cy_up = h // 2 - 4
+        cy_dn = h // 2 + 4
+        up_poly = QtGui.QPolygon([
+            QtCore.QPoint(cx - 4, cy_up + 2),
+            QtCore.QPoint(cx + 4, cy_up + 2),
+            QtCore.QPoint(cx, cy_up - 2),
+        ])
+        dn_poly = QtGui.QPolygon([
+            QtCore.QPoint(cx - 4, cy_dn - 2),
+            QtCore.QPoint(cx + 4, cy_dn - 2),
+            QtCore.QPoint(cx, cy_dn + 2),
+        ])
+        painter.drawPolygon(up_poly)
+        painter.drawPolygon(dn_poly)
+        painter.end()
+
+
 class ArrowComboBox(QtWidgets.QComboBox):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -648,7 +675,7 @@ class MainWindow(QtWidgets.QMainWindow):
         elif "krea2" in model_name or "krea-2" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
-            pick(self.vae_combo, "flux2")
+            pick(self.vae_combo, "qwen_image_vae")
             pick(self.llm_combo, "qwen3vl-4b", "mmproj")
         elif "iris-3b" in model_name or "iris_3b" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
@@ -1125,8 +1152,9 @@ class MainWindow(QtWidgets.QMainWindow):
         col_sliders.addWidget(self._row(lbl_cfg, self.cfg_slider, self.cfg_val))
 
         self.last_seed: int | None = None
-        self.seed_spin = QtWidgets.QSpinBox()
-        self.seed_spin.setMaximumWidth(92)
+        self.seed_spin = ArrowSpinBox()
+        self.seed_spin.setMinimumWidth(104)
+        self.seed_spin.setMaximumWidth(112)
         self.seed_spin.setRange(-1, 2147483647)
         self.seed_spin.setValue(-1)
         self.seed_spin.setSpecialValueText("-1 (авто)" if get_lang() == "ru" else "-1 (random)")
@@ -1519,7 +1547,7 @@ class MainWindow(QtWidgets.QMainWindow):
              "Реставрация старых фото, раскрашивание, ретушь, Uncrop и генерация по тексту." if is_ru else "Old photo restoration, colorization, retouching, Uncrop & text-to-image.",
              "Лучшая точность сохранения черт лиц и мелкого текста на документах; работает за 4–6 шагов." if is_ru else "Best face identity & fine text preservation; runs in 4–6 steps.",
              "На сканах >1600 px рекомендуется включать «🧩 HD по фрагментам»." if is_ru else "Enable «🧩 HD Tiled» on scans >1600 px.",
-             "Steps: 4–6 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-4B + mmproj"),
+             "Steps: 4–6 · CFG: 1.0 · VAE: qwen_image_vae · LLM: Qwen3VL-4B + mmproj"),
             (("klein-4b", "klein_4b"),
              "FLUX.2 Klein 4B",
              "Быстрая универсальная генерация с нуля и базовое редактирование фото на 6–8 ГБ VRAM." if is_ru else "Fast all-round text-to-image & basic photo editing on 6–8 GB VRAM.",
@@ -3879,9 +3907,11 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
         #centerTitle { font-size: 14px; font-weight: 600; color: #1f2937; }
         #hint, .hint { color: #6b7280; font-size: 12px; }
         #sliderValue { color: #111827; font-weight: 600; min-width: 26px; }
-        QComboBox, QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 28px 4px 8px; }
+        QComboBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 28px 4px 8px; }
+            QSpinBox { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; border-radius: 4px; padding: 4px 20px 4px 6px; }
         QComboBox:hover, QSpinBox:hover { border-color: #9ca3af; }
         ArrowComboBox::drop-down { border: none; width: 28px; }
+            ArrowSpinBox::up-button, ArrowSpinBox::down-button { border: none; background: transparent; width: 22px; }
         QComboBox QAbstractItemView { background: #ffffff; color: #181a1f; border: 1px solid #cfd4df; selection-background-color: #ed1c24; selection-color: #ffffff; }
         QSlider::groove:horizontal { height: 4px; background: #d1d5db; border-radius: 2px; }
         QSlider::sub-page:horizontal { background: #ed1c24; border-radius: 2px; }
@@ -3941,6 +3971,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
                 padding: 4px 28px 4px 8px; }
     QComboBox:hover { border-color: #454952; }
     ArrowComboBox::drop-down { border: none; width: 28px; }
+            ArrowSpinBox::up-button, ArrowSpinBox::down-button { border: none; background: transparent; width: 22px; }
     ArrowComboBox::down-arrow { image: none; border-left: 4px solid transparent;
                             border-right: 4px solid transparent; border-top: 5px solid #9aa0a6;
                             margin-right: 8px; }
