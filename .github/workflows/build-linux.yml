@@ -27,7 +27,7 @@ jobs:
 
       - name: Clone & build stable-diffusion.cpp (Vulkan, GLIBC 2.39)
         run: |
-          git clone --recursive --depth 1 https://github.com/leejet/stable-diffusion.cpp.git sd-cpp
+          git clone --recursive --depth 1 --branch master-1247-bb5af6a https://github.com/leejet/stable-diffusion.cpp.git sd-cpp
           cmake -S sd-cpp -B sd-cpp/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DSD_VULKAN=ON \
