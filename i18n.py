@@ -150,7 +150,7 @@ TEXTS = {
         "clear_all": "🗑 Clear all",
         "restore_hist": "↺ Restore settings",
         "before_after": "◫ Before / After",
-        "comp_lora": "Components & LoRA",
+        "comp_lora": "Components && LoRA",
         "logs_sd": "Logs (sd-cli)",
         "dl_models": "Download models…",
         "refresh": "Refresh",

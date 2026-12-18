@@ -5,7 +5,7 @@ from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.10
+AM-Studio  v1.1.11
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.10"
+APP_VERSION = "1.1.11"
 
 import json
 import urllib.request
@@ -685,7 +685,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
             pick(self.vae_combo, "minimax")
-            pick(self.llm_combo, "minimax_h3", "mmproj")
+            pick(self.llm_combo, "qwen3vl_32b_minimax_h3", "vae")
         elif "z_image" in model_name or "z-image" in model_name:
             for cb in (self.vae_combo, self.clip_combo, self.llm_combo, self.llmvision_combo):
                 cb.setCurrentIndex(0)
@@ -750,8 +750,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if not self.sd_cli:
             self.statusBar().showMessage(
-                "⚠ Исполняемый файл sd-cli не найден. Установите stable-diffusion.cpp "
-                "или положите sd-cli рядом со скриптом.", 8000)
+                "⚠ Исполняемый файл sd-cli не найден. Установите stable-diffusion.cpp или положите sd-cli рядом со скриптом." if get_lang() == "ru" else "⚠ sd-cli executable not found. Install stable-diffusion.cpp or place sd-cli next to the app.", 8000)
         else:
             self.statusBar().showMessage(tr("backend_lbl", path=self.sd_cli))
 
@@ -1077,8 +1076,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.neg_block)
 
         # --- Компоненты (сворачиваемый) ---
-        self.components_box = Collapsible("Компоненты и LoRA" if get_lang() == "ru" else "Components & LoRA",
-                                         expanded=False)
+        self.components_box = Collapsible(tr("comp_lora"), expanded=False)
         for label, attr in (
             ("VAE", "vae_combo"),
             ("CLIP-L", "clip_combo"),
@@ -1087,7 +1085,7 @@ class MainWindow(QtWidgets.QMainWindow):
         ):
             combo = ArrowComboBox()
             combo.setMinimumHeight(28)
-            combo.addItem("Не выбрано", None)
+            combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
             setattr(self, attr, combo)
             self.components_box.add_widget(
                 self._row(self._label(label), combo))
@@ -1201,7 +1199,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.progress)
 
         # --- Логи (сворачиваемый) ---
-        self.logs_box = Collapsible("Логи sd-cli" if get_lang() == "ru" else "Logs (sd-cli)", expanded=False)
+        self.logs_box = Collapsible(tr("logs_sd"), expanded=False)
         self.log_view = QtWidgets.QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(1500)
@@ -1317,7 +1315,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addLayout(top_bar)
 
         self.center_stack = QtWidgets.QStackedWidget()
-        self.image_view = CompareImageView("Изображение появится здесь после генерации")
+        self.image_view = CompareImageView("Изображение появится здесь после генерации" if get_lang() == "ru" else "Generated image will appear here")
         self.image_view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_view.setObjectName("imageView")
         self.image_view.setMinimumSize(360, 360)
@@ -1484,7 +1482,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.models_hint.setText("")
         else:
             self.models_hint.setText(
-                f"Модели не найдены. Положите файл .gguf или .safetensors в:\n{MODELS_DIR}")
+                f"Модели не найдены. Положите файл .gguf или .safetensors в:\n{MODELS_DIR}" if get_lang() == "ru" else f"No models found. Place a .gguf or .safetensors file in:\n{MODELS_DIR}")
 
     def _list_upscalers(self) -> list:
         res = []
@@ -1502,7 +1500,7 @@ class MainWindow(QtWidgets.QMainWindow):
             combo = getattr(self, attr)
             current = combo.currentData()
             combo.clear()
-            combo.addItem("Не выбрано", None)
+            combo.addItem("Не выбрано" if get_lang() == "ru" else "None", None)
             for f in files:
                 combo.addItem(os.path.basename(f), f)
             if current:
@@ -1571,7 +1569,7 @@ class MainWindow(QtWidgets.QMainWindow):
              "Тяжёлая флагманская модель для сложных сцен и многореференсного редактирования." if is_ru else "Heavy flagship model for complex scenes & multi-reference editing.",
              "Высочайшая детализация и понимание сложных описаний за 6 шагов." if is_ru else "Top-tier detail & prompt comprehension in 6 steps.",
              "Очень крупная (~33 ГБ на диске с энкодером 32B), требует 16–24+ ГБ памяти." if is_ru else "Very large (~33 GB disk with 32B encoder), needs 16–24+ GB memory.",
-             "Steps: 6 · CFG: 1.0 · VAE: minimax_h3_image_vae_fp16_fp16 · LLM: qwen3vl_32b_minimax_h3"),
+             "Steps: 6 · CFG: 1.0 · VAE: minimax_h3_image_vae_fp16 · LLM: qwen3vl_32b_minimax_h3"),
             (("krea2", "krea-2"),
              "Krea 2 Turbo",
              "Генерация фотореалистичных сцен и портретов с естественным освещением." if is_ru else "Photorealistic scene & portrait generation with natural lighting.",
@@ -1583,7 +1581,7 @@ class MainWindow(QtWidgets.QMainWindow):
              "Сверхлёгкая и быстрая генерация по тексту для видеокарт 6–8 ГБ VRAM." if is_ru else "Ultra-lightweight & fast text-to-image for 6–8 GB VRAM GPUs.",
              "Пиксельная архитектура — не требует VAE и запускается почти на любом ПК." if is_ru else "Pixel-space architecture — needs no VAE and runs on almost any PC.",
              "Ниже детализация мелких объектов по сравнению с 9B–12B моделями." if is_ru else "Lower micro-detail compared to 9B–12B models.",
-             "Steps: 4–6 · CFG: 1.0 · VAE: не нужен · LLM: Qwen3VL-4B"),
+             "Steps: 4–6 · CFG: 1.0 · VAE: не нужен · LLM: Qwen3VL-4B" if is_ru else "Steps: 4–6 · CFG: 1.0 · VAE: not required · LLM: Qwen3VL-4B"),
             (("qwen",),
              "Qwen-Image 2.1 7B",
              "Генерация с нуля и редактирование фото с точным пониманием инструкций." if is_ru else "Text-to-image & instruction-following photo editing.",
@@ -1910,7 +1908,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.sd_cli is None:
             QtWidgets.QMessageBox.critical(
                 self, APP_NAME,
-                "Исполняемый файл sd-cli не найден.\nУстановите stable-diffusion.cpp.")
+                "Исполняемый файл sd-cli не найден.\nУстановите stable-diffusion.cpp." if get_lang() == "ru" else "sd-cli executable not found.\nPlease install stable-diffusion.cpp.")
             return
         if hasattr(self, "btn_upscale_mode") and self.btn_upscale_mode.isChecked():
             mult = 4 if (hasattr(self, "btn_up_4x_mode") and self.btn_up_4x_mode.isChecked()) else 2
@@ -1931,18 +1929,18 @@ class MainWindow(QtWidgets.QMainWindow):
         model = self.model_combo.currentData()
         if not model:
             QtWidgets.QMessageBox.warning(
-                self, APP_NAME, "Выберите основную модель (.gguf / .safetensors).")
+                self, APP_NAME, "Выберите основную модель (.gguf / .safetensors)." if get_lang() == "ru" else "Select a base model (.gguf / .safetensors).")
             return
 
         prompt = self.prompt_edit.toPlainText().strip()
         if not prompt:
-            QtWidgets.QMessageBox.warning(self, APP_NAME, "Введите промпт.")
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Введите промпт." if get_lang() == "ru" else "Enter a prompt.")
             return
 
         edit_mode = self.btn_edit.isChecked()
         if edit_mode and not self.input_image_path:
             QtWidgets.QMessageBox.warning(
-                self, APP_NAME, "Для режима «Редактировать фото» укажите исходное изображение.")
+                self, APP_NAME, "Для режима «Редактировать фото» укажите исходное изображение." if get_lang() == "ru" else "Select a source image for Edit Photo mode.")
             return
 
         W, H = self.res_combo.currentData()
@@ -2000,7 +1998,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view.clear()
         self._append_log("$ " + self.sd_cli + " " + " ".join(args))
         self.progress.setRange(0, 0)
-        self.progress.setFormat("Загрузка модели и энкодера…")
+        self.progress.setFormat("Загрузка модели и энкодера…" if get_lang() == "ru" else "Loading model and encoder…")
         self._stage = "load"
         self.generate_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
@@ -2228,9 +2226,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 if img.save(tmp_in, "PNG"):
                     self._temp_input_files = getattr(self, "_temp_input_files", []) + [tmp_in]
                     if need_scale:
-                        self._append_log(f"[Info] Исходное фото сжато до {img.width()}x{img.height()} для защиты VRAM.")
+                        self._append_log(f"[Info] Исходное фото сжато до {img.width()}x{img.height()} для защиты VRAM." if get_lang() == "ru" else f"[Info] Source image resized to {img.width()}x{img.height()} to protect VRAM.")
                     elif is_tiff:
-                        self._append_log(f"[Info] TIFF конвертирован в lossless PNG ({img.width()}x{img.height()}) для sd-cli.")
+                        self._append_log(f"[Info] TIFF конвертирован в lossless PNG ({img.width()}x{img.height()}) для sd-cli." if get_lang() == "ru" else f"[Info] TIFF converted to lossless PNG ({img.width()}x{img.height()}) for sd-cli.")
                     return tmp_in
         return path
 
@@ -2279,9 +2277,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 args += ["-i", eff_in, "--strength", f"{strength}"]
         if "minimax" in os.path.basename(model).lower():
-            args += ["--sampling-method", "euler", "--sigmas", "minimax-h3-image"]
-        if "minimax" in os.path.basename(model).lower():
-            args += ["--sampling-method", "euler", "--sigmas", "minimax-h3-image"]
+            args += ["--sampling-method", "euler", "--sigmas", "minimax-h3-image", "--auto-fit", "on"]
         if vae:
             args += ["--vae", vae]
         if clip:
@@ -2311,7 +2307,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception:
                     pass
             proc.kill()
-            self._append_log("— Процесс остановлен пользователем.")
+            self._append_log("— Процесс остановлен пользователем." if get_lang() == "ru" else "— Process cancelled by user.")
         self._reset_buttons()
 
     # -------------------------------------------------------------- process --
@@ -2390,7 +2386,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "_batch_active", False):
             QtCore.QTimer.singleShot(150, self._run_next_batch_item)
             return
-        self._append_log(f"!! Ошибка процесса: {err}")
+        self._append_log(f"!! Ошибка процесса: {err}" if get_lang() == "ru" else f"!! Process error: {err}")
         self._reset_buttons()
 
     def _on_finished(self, code, exit_status) -> None:
@@ -2407,7 +2403,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     tst["done_tiles"].append(tst["cur"])
                 QtCore.QTimer.singleShot(300, self._run_next_hd_tile)
                 return
-            self._append_log("✓ Готово.")
+            self._append_log("✓ Готово." if get_lang() == "ru" else "✓ Done.")
             self.statusBar().showMessage(tr("done_file", name=os.path.basename(self.out_path)))
             up_src = getattr(self, "_upscale_src", None)
             up_mult = getattr(self, "_upscale_mult", 4)
@@ -2511,9 +2507,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 else:
                     err_msg = "Ошибка генерации (см. лог ниже)" if is_ru else "Generation failed (see log below)"
                 self.progress.setFormat(err_msg)
-                self._append_log("!! Процесс завершился без создания выходного файла.")
+                self._append_log("!! Процесс завершился без создания выходного файла." if get_lang() == "ru" else "!! Process finished without creating an output file.")
             self._cleanup_temp_inputs()
-            self._append_log(f"· Завершено (код {code}).")
+            self._append_log(f"· Завершено (код {code})." if get_lang() == "ru" else f"· Finished (exit code {code}).")
             if getattr(self, "_tile_state", None):
                 shutil.rmtree(self._tile_state.get("tmp_dir", ""), ignore_errors=True)
                 self._tile_state = None
@@ -2650,7 +2646,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_diff_overlay"):
             self.btn_diff_overlay.setChecked(False)
             self.btn_diff_overlay.setVisible(False)
-        self.image_view.setText("Изображение появится здесь после генерации")
+        self.image_view.setText("Изображение появится здесь после генерации" if get_lang() == "ru" else "Generated image will appear here")
         self.image_view.setPixmap(QPixmap())
         if hasattr(self, "edit_cur_btn"):
             self.edit_cur_btn.setEnabled(False)
@@ -2859,7 +2855,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._batch_active = False
             self._batch_queue = []
             self._reset_buttons()
-            self._append_log("[Error] sd-cli не найден.")
+            self._append_log("[Error] sd-cli не найден." if get_lang() == "ru" else "[Error] sd-cli not found.")
             return
         self._cleanup_process()
         self._gen_id = getattr(self, "_gen_id", 0) + 1
@@ -2871,11 +2867,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.process.errorOccurred.connect(self._on_error)
         if _load_device() == "cpu":
             args = [a for a in args if a != "--offload-to-cpu"] + ["--backend", "cpu", "--params-backend", "cpu"]
-            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu).")
+            self._append_log("[Info] Режим вычислений: Процессор (CPU, --backend cpu)." if get_lang() == "ru" else "[Info] Compute backend: CPU (--backend cpu).")
         self.process.setWorkingDirectory(os.path.dirname(self.sd_cli) or HOME)
         self.process.start(self.sd_cli, args)
         if not self.process.waitForStarted(5000):
-            self._append_log("!! Не удалось запустить процесс.")
+            self._append_log("!! Не удалось запустить процесс." if get_lang() == "ru" else "!! Failed to start process.")
             self.progress.setRange(0, 100)
             self.progress.setValue(0)
             self.progress.setFormat(tr("start_failed"))
@@ -2940,7 +2936,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def display_image(self, path: str) -> None:
         pix = self._load_bounded_pixmap(path, 2048)
         if pix.isNull():
-            self.statusBar().showMessage("Не удалось открыть изображение.", 4000)
+            self.statusBar().showMessage("Не удалось открыть изображение." if get_lang() == "ru" else "Failed to open image.", 4000)
             return
         self.current_pixmap = pix
         self.current_image_path = path
@@ -3235,7 +3231,7 @@ class MainWindow(QtWidgets.QMainWindow):
             mm.models_dir = MODELS_DIR
             mm.comp_dir = COMPONENTS_DIR
             mm._fill()
-        b_chg = self._btn("📂 Изменить папку…" if is_ru else "📂 Change folder…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей", MODELS_DIR)) and _apply_dir_change(d))
+        b_chg = self._btn("📂 Изменить папку…" if is_ru else "📂 Change folder…", lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "Папка моделей" if is_ru else "Models folder", MODELS_DIR)) and _apply_dir_change(d))
         b_rst = self._btn("↩ По умолчанию" if is_ru else "↩ Default", lambda: _apply_dir_change(DEFAULT_MODELS_DIR))
         gl.addWidget(self._row(b_chg, b_rst))
         lay.addWidget(gb)

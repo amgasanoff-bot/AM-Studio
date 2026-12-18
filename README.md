@@ -1,6 +1,6 @@
 **[English](README.md) | [Русский](README.ru.md)**
 
-# AM-Studio (`v1.1.10`)
+# AM-Studio (`v1.1.11`)
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Backend](https://img.shields.io/badge/Backend-Vulkan%20%7C%20Metal-orange)
@@ -13,7 +13,7 @@
 
 ---
 
-## Key Features (v1.1.10)
+## Key Features (v1.1.11)
 - **3-Mode Workspace (`Create` · `Edit` · `Upscale`):** Clean single-window layout that automatically hides irrelevant controls for text generation, photo editing, or standalone `2x` / `4x` upscaling.
 - **Built-in Model Manager (1-Click Download):** Download ready-to-use quantized GGUF builds inside the app (**Fibo 2.0 Edit Turbo**, **FLUX.2 Klein 4B / 9B**, **FLUX.3 Klein 5.6B**, **MiniMax-H3-Image**, **Krea 2 Turbo**, **Iris-3B Turbo**, **Ideogram 4.6**, **Z-Image-Turbo**, **Qwen-Image Edit**) along with required encoders, VAE files, and ESRGAN upscalers (**Sber Real-ESRGAN x4**, **Real-ESRGAN x4+**, **4x-UltraSharp**).
 - **Photo Restoration, Multi-Reference & Uncrop:** Built-in and custom presets (`presets.json`) for B&W restoration, scratch/dust removal, colorization, object removal, outpainting (**Uncrop**), **LoRA** support, and up to **3 reference images**.
@@ -25,16 +25,16 @@
 
 Download the latest release for your OS from the **[Releases](../../releases)** page:
 
-* **Windows 10 / 11 (`x64`):** Run **`AM-Studio-v1.1.10-Setup.exe`** or unpack the portable `.zip` archive.
+* **Windows 10 / 11 (`x64`):** Run **`AM-Studio-v1.1.11-Setup.exe`** or unpack the portable `.zip` archive.
 * **Ubuntu / Debian / Linux Mint (`amd64`):**
   ```bash
-  sudo apt install ./am-studio_1.1.10_amd64.deb
+  sudo apt install ./am-studio_1.1.11_amd64.deb
   ```
 * **Fedora / ALT Linux / openSUSE / RED OS (`x86_64`):**
   ```bash
-  sudo dnf install ./am-studio-1.1.10-1.x86_64.rpm
+  sudo dnf install ./am-studio-1.1.11-1.x86_64.rpm
   ```
-* **macOS (`Apple Silicon M1–M5`):** Unpack **`AM-Studio-v1.1.10-macos-arm64.zip`** and move `AM-Studio.app` to `Applications`.
+* **macOS (`Apple Silicon M1–M5`):** Unpack **`AM-Studio-v1.1.11-macos-arm64.zip`** and move `AM-Studio.app` to `Applications`.
 
 ---
 
