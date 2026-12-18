@@ -22,12 +22,14 @@ jobs:
           sudo apt-get install -y alien fakeroot dpkg-dev unzip curl python3
 
       - name: Download latest stable-diffusion.cpp Linux Ubuntu 24.04 Vulkan binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - << 'PY'
           import urllib.request, json
 
           api = "https://api.github." + "com/repos/leejet/stable-diffusion.cpp/releases?per_page=5"
-          req = urllib.request.Request(api, headers={"User-Agent": "AM-Studio"})
+          hdrs = {"User-Agent": "AM-Studio"}; tok = __import__("os").environ.get("GH_TOKEN"); tok and hdrs.update({"Authorization": f"Bearer {tok}"}); req = urllib.request.Request(api, headers=hdrs)
           rels = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
           dl_url, name = None, None
           for r in rels:
