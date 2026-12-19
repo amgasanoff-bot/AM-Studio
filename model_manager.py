@@ -248,6 +248,25 @@ def ask_yes_no(parent, title: str, text: str) -> bool:
     lay.addLayout(row)
     return dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted
 
+def _resolve_asset_path(models_dir: str, comp_dir: str, folder: str, fname: str) -> tuple[str, str]:
+    low = fname.lower()
+    if folder == "models":
+        target_dir = os.path.join(models_dir, "unet")
+        legacy_paths = [os.path.join(models_dir, fname)]
+    elif any(k in low for k in ("esrgan", "ultrasharp", "upscale")):
+        target_dir = os.path.join(models_dir, "upscale_models")
+        legacy_paths = [os.path.join(comp_dir, fname)]
+    elif "vae" in low or low == "ae.safetensors":
+        target_dir = os.path.join(models_dir, "vae")
+        legacy_paths = [os.path.join(comp_dir, fname)]
+    else:
+        target_dir = os.path.join(models_dir, "text_encoders")
+        legacy_paths = [os.path.join(comp_dir, fname)]
+    for lp in legacy_paths:
+        if os.path.isfile(lp) and os.path.getsize(lp) > 1024 * 1024:
+            return lp, os.path.dirname(lp)
+    return os.path.join(target_dir, fname), target_dir
+
 class ModelDownloadWorker(QtCore.QThread):
     progress_changed = QtCore.pyqtSignal(int, str)
     finished_ok = QtCore.pyqtSignal(str)
@@ -273,12 +292,13 @@ class ModelDownloadWorker(QtCore.QThread):
             if self._cancelled:
                 self.failed.emit(tr("mm_dl_cancelled"))
                 return
-            dest = os.path.join(self.comp_dir if folder == "components" else self.models_dir, fname)
+            dest, dst_dir = _resolve_asset_path(self.models_dir, self.comp_dir, folder, fname)
+            os.makedirs(dst_dir, exist_ok=True)
             if os.path.isfile(dest) and os.path.getsize(dest) >= 1024 * 1024:
                 continue
             part = dest + ".part"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.11"})
+                req = urllib.request.Request(url, headers={"User-Agent": "AM-Studio/1.1.12"})
                 with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
                     tot = int(resp.headers.get("Content-Length") or 0)
                     done, t0 = 0, time.time()
@@ -358,7 +378,7 @@ class ModelVerifyWorker(QtCore.QThread):
         file_infos = []
         total_bytes = 0
         for fld, fn, url in files:
-            fp = os.path.join(self.comp_dir if fld == "components" else self.models_dir, fn)
+            fp = _resolve_asset_path(self.models_dir, self.comp_dir, fld, fn)[0]
             sz = os.path.getsize(fp) if os.path.isfile(fp) else 0
             total_bytes += sz
             file_infos.append((fn, url, fp, sz))
@@ -398,7 +418,7 @@ class ModelVerifyWorker(QtCore.QThread):
             local_sha = h.hexdigest().lower()
             if remote_sha:
                 if local_sha == remote_sha:
-                    lines.append(f"✅ {fn}" + chr(10) + "    SHA256: {local_sha[:16]}…{local_sha[-8:]} (OK)")
+                    lines.append(f"✅ {fn}" + chr(10) + f"    SHA256: {local_sha[:16]}…{local_sha[-8:]} (OK)")
                 else:
                     all_ok = False
                     lines.append(
@@ -409,7 +429,7 @@ class ModelVerifyWorker(QtCore.QThread):
                 all_ok = False
                 lines.append(f"❌ {fn}: " + (f"размер {local_sz} != {remote_sz}" if is_ru else f"size {local_sz} != {remote_sz}"))
             else:
-                lines.append(f"✅ {fn}" + chr(10) + "    SHA256: {local_sha[:16]}…{local_sha[-8:]}")
+                lines.append(f"✅ {fn}" + chr(10) + f"    SHA256: {local_sha[:16]}…{local_sha[-8:]}")
 
         self.progress_changed.emit(100, "SHA256 OK" if all_ok else ("Найдены ошибки" if is_ru else "Errors found"))
         self.finished_report.emit(all_ok, (chr(10)*2).join(lines))
@@ -470,7 +490,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
 
     def _is_ok(self, e: dict) -> bool:
         for fld, fn, _ in e["files"]:
-            fp = os.path.join(self.comp_dir if fld == "components" else self.models_dir, fn)
+            fp = _resolve_asset_path(self.models_dir, self.comp_dir, fld, fn)[0]
             if not os.path.isfile(fp) or os.path.getsize(fp) < 1048576:
                 return False
         return True
@@ -500,8 +520,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
             sz = _entry_field(e, "size")
             self.btn_dl.setText(tr("mm_btn_installed") if ok else f"{tr('mm_btn_dl')} ({sz})")
             self.btn_dl.setEnabled(not ok and not self.is_downloading())
-            base_d = self.comp_dir if e["files"][0][0] == "components" else self.models_dir
-            main_fp = os.path.join(base_d, e["main_file"])
+            main_fp = _resolve_asset_path(self.models_dir, self.comp_dir, e["files"][0][0], e["main_file"])[0]
             has_main = os.path.isfile(main_fp)
             self.btn_del.setEnabled(has_main and not self.is_downloading())
             if hasattr(self, "btn_verify"):
@@ -512,8 +531,7 @@ class ModelManagerDialog(QtWidgets.QDialog):
         if not it:
             return
         e = it.data(Qt.ItemDataRole.UserRole)
-        base_d = self.comp_dir if e["files"][0][0] == "components" else self.models_dir
-        main_fp = os.path.join(base_d, e["main_file"])
+        main_fp = _resolve_asset_path(self.models_dir, self.comp_dir, e["files"][0][0], e["main_file"])[0]
         if not os.path.isfile(main_fp):
             return
         if ask_yes_no(self, "AM-Studio", tr("mm_del_confirm").format(fn=e["main_file"])):

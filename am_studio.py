@@ -5,7 +5,7 @@ from help_guide import build_help_tab
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AM-Studio  v1.1.11
+AM-Studio  v1.1.12
 =======================
 Нативное десктопное приложение (PyQt6) — минималистичный генератор изображений
 в стиле AMD Amuse (EZ Mode), работающее поверх консольного движка
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QUrl
 # Путь / константы
 # ----------------------------------------------------------------------------
 APP_NAME = "AM-Studio"
-APP_VERSION = "1.1.11"
+APP_VERSION = "1.1.12"
 
 import json
 import urllib.request
@@ -100,6 +100,23 @@ def _save_device(dev: str) -> None:
     except Exception:
         pass
 
+def _load_comfyui_dir() -> str:
+    return str(_read_config().get("comfyui_dir", "")).strip()
+
+def _comfyui_subdirs(kind: str) -> list[str]:
+    base = _load_comfyui_dir()
+    if not base or not os.path.isdir(base):
+        return []
+    m_root = os.path.join(base, "models") if os.path.isdir(os.path.join(base, "models")) else base
+    mapping = {
+        "models": ("unet", "diffusion_models", "checkpoints"),
+        "vae": ("vae",),
+        "llm": ("text_encoders", "clip"),
+        "upscale": ("upscale_models",),
+        "loras": ("loras",),
+    }
+    return [os.path.join(m_root, sub) for sub in mapping.get(kind, ()) if os.path.isdir(os.path.join(m_root, sub))]
+
 def _load_models_dir() -> str:
     custom = str(_read_config().get("models_dir", "")).strip()
     return custom if custom else DEFAULT_MODELS_DIR
@@ -125,7 +142,7 @@ RESOLUTIONS = [
 
 def ensure_dirs() -> None:
     """Автоматически создаёт рабочую структуру папок пользователя."""
-    for d in (AM_DIR, MODELS_DIR, COMPONENTS_DIR, LORAS_DIR, OUTPUTS_DIR):
+    for d in (AM_DIR, MODELS_DIR, os.path.join(MODELS_DIR, "unet"), os.path.join(MODELS_DIR, "vae"), os.path.join(MODELS_DIR, "text_encoders"), os.path.join(MODELS_DIR, "upscale_models"), LORAS_DIR, OUTPUTS_DIR):
         try:
             os.makedirs(d, exist_ok=True)
         except OSError as exc:  # pragma: no cover
@@ -1018,6 +1035,11 @@ class MainWindow(QtWidgets.QMainWindow):
         p_hdr.setContentsMargins(0, 0, 0, 0)
         p_hdr.addWidget(self._label("", "groupTitle", key="prompt"))
         p_hdr.addStretch(1)
+        self.btn_enhance_prompt = self._btn("✨", self._enhance_prompt)
+        self.btn_enhance_prompt.setFixedSize(28, 24)
+        self.btn_enhance_prompt.setStyleSheet("padding: 0px; font-size: 13px;")
+        self.btn_enhance_prompt.setToolTip("Улучшить промпт под выбранную модель" if get_lang() == "ru" else "Enhance prompt for selected model")
+        p_hdr.addWidget(self.btn_enhance_prompt)
         self.btn_save_preset = self._btn("", self._save_user_preset, key="save_preset")
         self.btn_save_preset.setMinimumHeight(24)
         self.btn_save_preset.setStyleSheet("padding: 2px 8px; font-size: 12px;")
@@ -1098,11 +1120,43 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lora_weight.setValue(0.80)
         self.lora_weight.setFixedSize(62, 28)
         self.lora_weight.setToolTip(tr("tip_lora_w"))
+        self.btn_lora_trig = self._btn("🏷", lambda: self._edit_lora_triggers(self.lora_combo))
+        self.btn_lora_trig.setFixedSize(28, 28)
+        self.btn_lora_trig.setStyleSheet("padding:0px; font-size:13px;")
+        self.btn_lora_trig.setToolTip("Триггер-слова выбранной LoRA" if get_lang() == "ru" else "Trigger words for selected LoRA")
+        self.lora_combo.currentIndexChanged.connect(lambda: self._on_lora_selected(self.lora_combo))
+        self.btn_add_lora = self._btn("+", self._add_extra_lora_slot)
+        self.btn_add_lora.setFixedSize(28, 28)
+        self.btn_add_lora.setStyleSheet("padding:0px; font-weight:bold; font-size:14px;")
+        self.btn_add_lora.setToolTip("Добавить ещё одну LoRA (до 3 одновременно)" if get_lang() == "ru" else "Add another LoRA slot (up to 3)")
         btn_lora_dir = self._btn("📁", lambda: (ensure_dirs(), QDesktopServices.openUrl(QUrl.fromLocalFile(LORAS_DIR))))
         btn_lora_dir.setFixedSize(28, 28)
         btn_lora_dir.setStyleSheet("padding:0px; font-size:13px;")
         btn_lora_dir.setToolTip("Открыть папку LoRA" if get_lang() == "ru" else "Open LoRA folder")
-        self.components_box.add_widget(self._row(self._label("LoRA"), self.lora_combo, self.lora_weight, btn_lora_dir))
+        self.components_box.add_widget(self._row(self._label("LoRA"), self.lora_combo, self.lora_weight, self.btn_lora_trig, self.btn_add_lora, btn_lora_dir))
+        self.extra_lora_slots = []
+        for l_idx in range(2):
+            ec = ArrowComboBox()
+            ec.setMinimumHeight(28)
+            ec.addItem(tr("none_opt"), None)
+            ew = QtWidgets.QDoubleSpinBox()
+            ew.setRange(0.05, 1.50)
+            ew.setSingleStep(0.05)
+            ew.setValue(0.80)
+            ew.setFixedSize(62, 28)
+            ew.setToolTip(tr("tip_lora_w"))
+            et = self._btn("🏷", lambda _=False, cb=ec: self._edit_lora_triggers(cb))
+            et.setFixedSize(28, 28)
+            et.setStyleSheet("padding:0px; font-size:13px;")
+            et.setToolTip("Триггер-слова выбранной LoRA" if get_lang() == "ru" else "Trigger words for selected LoRA")
+            ec.currentIndexChanged.connect(lambda _=0, cb=ec: self._on_lora_selected(cb))
+            erm = self._btn("✕", lambda _=False, idx=l_idx: self._remove_extra_lora_slot(idx))
+            erm.setFixedSize(28, 28)
+            erm.setStyleSheet("padding:0px; font-size:12px;")
+            erow = self._row(self._label(f"LoRA {l_idx+2}"), ec, ew, et, erm)
+            erow.setVisible(False)
+            self.components_box.add_widget(erow)
+            self.extra_lora_slots.append((erow, ec, ew))
         v.addWidget(self.components_box)
 
         # --- Разрешение и параметры в 2 колонки ---
@@ -1470,7 +1524,14 @@ class MainWindow(QtWidgets.QMainWindow):
     # -------------------------------------------------------------- модели ---
     def refresh_models(self) -> None:
         current = self.model_combo.currentData()
-        files = list_files(MODELS_DIR, MODEL_EXTS)
+        raw_m, seen_m = [], set()
+        for d in [os.path.join(MODELS_DIR, "unet"), os.path.join(MODELS_DIR, "diffusion_models"), os.path.join(MODELS_DIR, "checkpoints"), MODELS_DIR] + _comfyui_subdirs("models"):
+            for f in list_files(d, MODEL_EXTS):
+                bn = os.path.basename(f).lower()
+                if bn not in seen_m:
+                    seen_m.add(bn)
+                    raw_m.append(f)
+        files = sorted(raw_m, key=lambda p: os.path.basename(p).lower())
         self.model_combo.clear()
         for f in files:
             self.model_combo.addItem(os.path.basename(f), f)
@@ -1485,17 +1546,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"Модели не найдены. Положите файл .gguf или .safetensors в:\n{MODELS_DIR}" if get_lang() == "ru" else f"No models found. Place a .gguf or .safetensors file in:\n{MODELS_DIR}")
 
     def _list_upscalers(self) -> list:
-        res = []
-        if os.path.isdir(COMPONENTS_DIR):
-            for fn in sorted(os.listdir(COMPONENTS_DIR)):
-                low = fn.lower()
-                if low.endswith((".pth", ".safetensors", ".gguf")) and any(k in low for k in ("esrgan", "ultrasharp", "upscale")):
-                    res.append(os.path.join(COMPONENTS_DIR, fn))
+        res, seen = [], set()
+        for sub in [os.path.join(MODELS_DIR, "upscale_models"), COMPONENTS_DIR] + _comfyui_subdirs("upscale"):
+            if os.path.isdir(sub):
+                for fn in sorted(os.listdir(sub)):
+                    low = fn.lower()
+                    if low not in seen and low.endswith((".pth", ".safetensors", ".gguf")) and any(k in low for k in ("esrgan", "ultrasharp", "upscale")):
+                        seen.add(low)
+                        res.append(os.path.join(sub, fn))
         return res
 
     def refresh_components(self) -> None:
-        files = [f for f in list_files(COMPONENTS_DIR, COMPONENT_EXTS)
-                 if not any(k in os.path.basename(f).lower() for k in ("esrgan", "ultrasharp", "upscale"))]
+        raw_comp, seen_c = [], set()
+        for sub in [os.path.join(MODELS_DIR, "vae"), os.path.join(MODELS_DIR, "text_encoders"), os.path.join(MODELS_DIR, "clip"), COMPONENTS_DIR] + _comfyui_subdirs("vae") + _comfyui_subdirs("llm"):
+            for f in list_files(sub, COMPONENT_EXTS):
+                bn = os.path.basename(f).lower()
+                if bn not in seen_c and not any(k in bn for k in ("esrgan", "ultrasharp", "upscale")):
+                    seen_c.add(bn)
+                    raw_comp.append(f)
+        files = sorted(raw_comp, key=lambda p: os.path.basename(p).lower())
         for attr in ("vae_combo", "clip_combo", "llm_combo", "llmvision_combo"):
             combo = getattr(self, attr)
             current = combo.currentData()
@@ -1520,12 +1589,112 @@ class MainWindow(QtWidgets.QMainWindow):
             cur_lora = self.lora_combo.currentData()
             self.lora_combo.clear()
             self.lora_combo.addItem(tr("none_opt"), None)
-            for lf in list_files(LORAS_DIR, MODEL_EXTS):
-                self.lora_combo.addItem(os.path.basename(lf), lf)
+            seen_l, lora_items = set(), []
+            for ld in [LORAS_DIR] + _comfyui_subdirs("loras"):
+                for lf in list_files(ld, MODEL_EXTS):
+                    bn = os.path.basename(lf).lower()
+                    if bn not in seen_l:
+                        seen_l.add(bn)
+                        lora_items.append((os.path.basename(lf), lf))
+            for bname, lfull in lora_items:
+                self.lora_combo.addItem(bname, lfull)
             if cur_lora:
                 li = self.lora_combo.findData(cur_lora)
                 if li >= 0:
                     self.lora_combo.setCurrentIndex(li)
+            for _row_w, e_cb, _e_sp in getattr(self, "extra_lora_slots", []):
+                cur_e = e_cb.currentData()
+                e_cb.clear()
+                e_cb.addItem(tr("none_opt"), None)
+                for bname, lfull in lora_items:
+                    e_cb.addItem(bname, lfull)
+                if cur_e:
+                    ei = e_cb.findData(cur_e)
+                    if ei >= 0:
+                        e_cb.setCurrentIndex(ei)
+
+    def _lora_triggers_file(self) -> str:
+        return os.path.join(AM_DIR, "lora_triggers.json")
+
+    def _load_lora_triggers(self) -> dict:
+        fp = self._lora_triggers_file()
+        try:
+            if os.path.isfile(fp):
+                with open(fp, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    return d
+        except Exception:
+            pass
+        return {}
+
+    def _save_lora_triggers(self, data: dict) -> None:
+        os.makedirs(AM_DIR, exist_ok=True)
+        tmp = self._lora_triggers_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self._lora_triggers_file())
+
+    def _insert_trigger_into_prompt(self, trig: str) -> None:
+        trig = trig.strip()
+        if not trig:
+            return
+        cur = self.prompt_edit.toPlainText().strip()
+        if trig.lower() not in cur.lower():
+            self.prompt_edit.setPlainText(f"{cur}, {trig}" if cur else trig)
+
+    def _add_extra_lora_slot(self) -> None:
+        for row_w, _cb, _sp in getattr(self, "extra_lora_slots", []):
+            if not row_w.isVisible():
+                row_w.setVisible(True)
+                break
+        if hasattr(self, "btn_add_lora"):
+            self.btn_add_lora.setEnabled(any(not r.isVisible() for r, _, _ in getattr(self, "extra_lora_slots", [])))
+
+    def _remove_extra_lora_slot(self, idx: int) -> None:
+        slots = getattr(self, "extra_lora_slots", [])
+        if 0 <= idx < len(slots):
+            row_w, cb, _sp = slots[idx]
+            cb.setCurrentIndex(0)
+            row_w.setVisible(False)
+        if hasattr(self, "btn_add_lora"):
+            self.btn_add_lora.setEnabled(True)
+
+    def _on_lora_selected(self, combo=None) -> None:
+        cb = combo or getattr(self, "lora_combo", None)
+        lp = cb.currentData() if cb is not None else None
+        if not lp:
+            return
+        bn = os.path.basename(lp)
+        trig = self._load_lora_triggers().get(bn, "").strip()
+        if trig:
+            self._insert_trigger_into_prompt(trig)
+            self.statusBar().showMessage((f"Добавлены триггеры LoRA: {trig}" if get_lang() == "ru" else f"Inserted LoRA triggers: {trig}"), 4000)
+
+    def _edit_lora_triggers(self, combo=None) -> None:
+        is_ru = get_lang() == "ru"
+        cb = combo or getattr(self, "lora_combo", None)
+        lp = cb.currentData() if cb is not None else None
+        if not lp:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Сначала выберите файл LoRA в списке." if is_ru else "Select a LoRA file first.")
+            return
+        bn = os.path.basename(lp)
+        data = self._load_lora_triggers()
+        cur_trig = data.get(bn, "")
+        idlg = QtWidgets.QInputDialog(self)
+        idlg.setWindowTitle(("Триггер-слова LoRA" if is_ru else "LoRA Trigger Words") + f" — {bn}")
+        idlg.setLabelText("Введите триггер-слова через запятую (будут подставляться при выборе этой LoRA):" if is_ru else "Enter trigger words separated by commas (auto-inserted when selecting this LoRA):")
+        idlg.setTextValue(cur_trig)
+        idlg.setMinimumWidth(460)
+        if idlg.exec():
+            val = idlg.textValue().strip()
+            if val:
+                data[bn] = val
+                self._insert_trigger_into_prompt(val)
+            else:
+                data.pop(bn, None)
+            self._save_lora_triggers(data)
+            self.statusBar().showMessage(("Триггер-слова сохранены" if is_ru else "Trigger words saved"), 3500)
 
     def open_models_dir(self) -> None:
         ensure_dirs()
@@ -1575,7 +1744,7 @@ class MainWindow(QtWidgets.QMainWindow):
              "Генерация фотореалистичных сцен и портретов с естественным освещением." if is_ru else "Photorealistic scene & portrait generation with natural lighting.",
              "Живая текстура кожи и киношный свет без «пластикового» эффекта ИИ." if is_ru else "Natural skin texture & cinematic lighting without plastic AI look.",
              "Предназначена в первую очередь для генерации с нуля (Создать)." if is_ru else "Primarily designed for text-to-image (Create mode).",
-             "Steps: 4–6 · CFG: 1.0 · VAE: flux2-vae · LLM: Qwen3VL-4B"),
+             "Steps: 4–6 · CFG: 1.0 · VAE: qwen_image_vae · LLM: Qwen3VL-4B"),
             (("iris-3b", "iris_3b"),
              "Iris-3B Turbo",
              "Сверхлёгкая и быстрая генерация по тексту для видеокарт 6–8 ГБ VRAM." if is_ru else "Ultra-lightweight & fast text-to-image for 6–8 GB VRAM GPUs.",
@@ -1938,10 +2107,24 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         edit_mode = self.btn_edit.isChecked()
-        if edit_mode and not self.input_image_path:
-            QtWidgets.QMessageBox.warning(
-                self, APP_NAME, "Для режима «Редактировать фото» укажите исходное изображение." if get_lang() == "ru" else "Select a source image for Edit Photo mode.")
-            return
+        if edit_mode:
+            if not self.input_image_path:
+                QtWidgets.QMessageBox.warning(
+                    self, APP_NAME, "Для режима «Редактировать фото» укажите исходное изображение." if get_lang() == "ru" else "Select a source image for Edit Photo mode.")
+                return
+            m_low = os.path.basename(model).lower()
+            if any(k in m_low for k in ("krea2", "krea-2", "iris-3b", "iris_3b", "z_image", "z-image", "schnell")):
+                is_ru = get_lang() == "ru"
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    APP_NAME,
+                    f"Модель «{os.path.basename(model)}» предназначена только для генерации с нуля (режим «Создать») и не поддерживает входные фото.\n\n"
+                    "Переключите режим слева на «Создать» или выберите модель для редактирования (Fibo 2.0, FLUX.2 Klein, FLUX.3, Qwen-Image, Ideogram, MiniMax)."
+                    if is_ru else
+                    f"The model '{os.path.basename(model)}' is text-to-image only (Create mode) and does not support reference images.\n\n"
+                    "Please switch to Create mode or select an editing model (Fibo 2.0, FLUX.2 Klein, FLUX.3, Qwen-Image, Ideogram, MiniMax)."
+                )
+                return
 
         W, H = self.res_combo.currentData()
         if W <= 0 or H <= 0:
@@ -2233,10 +2416,14 @@ class MainWindow(QtWidgets.QMainWindow):
         return path
 
     def _build_args(self, model, prompt, W, H, steps, cfg, edit_mode, strength, edit_input_path=None):
-        lora_path = self.lora_combo.currentData() if hasattr(self, "lora_combo") else None
-        if lora_path and os.path.isfile(lora_path):
-            stem = os.path.splitext(os.path.basename(lora_path))[0]
-            w_val = round(self.lora_weight.value(), 2) if hasattr(self, "lora_weight") else 0.8
+        active_loras = []
+        if hasattr(self, "lora_combo") and self.lora_combo.currentData() and os.path.isfile(self.lora_combo.currentData()):
+            active_loras.append((self.lora_combo.currentData(), round(self.lora_weight.value(), 2) if hasattr(self, "lora_weight") else 0.8))
+        for row_w, e_cb, e_sp in getattr(self, "extra_lora_slots", []):
+            if row_w.isVisible() and e_cb.currentData() and os.path.isfile(e_cb.currentData()):
+                active_loras.append((e_cb.currentData(), round(e_sp.value(), 2)))
+        for lp_i, w_val in active_loras:
+            stem = os.path.splitext(os.path.basename(lp_i))[0]
             tag = f"<lora:{stem}:{w_val}>"
             if f"<lora:{stem}:" not in prompt:
                 prompt = f"{prompt}, {tag}" if prompt.strip() else tag
@@ -2286,9 +2473,10 @@ class MainWindow(QtWidgets.QMainWindow):
             args += ["--llm", llm]
         if llmvision:
             args += ["--llm_vision", llmvision]
-        if (lora_path and os.path.isfile(lora_path)) or "<lora:" in prompt:
+        if active_loras or "<lora:" in prompt:
             ensure_dirs()
-            args += ["--lora-model-dir", LORAS_DIR]
+            l_dir = os.path.dirname(active_loras[0][0]) if active_loras else LORAS_DIR
+            args += ["--lora-model-dir", l_dir]
         return args
 
     def on_cancel(self) -> None:
@@ -3236,6 +3424,24 @@ class MainWindow(QtWidgets.QMainWindow):
         gl.addWidget(self._row(b_chg, b_rst))
         lay.addWidget(gb)
 
+        c_gb = QtWidgets.QGroupBox("Дополнительная папка ComfyUI (необязательно)" if is_ru else "Extra ComfyUI folder (optional)")
+        c_gl = QtWidgets.QVBoxLayout(c_gb)
+        c_pl = QtWidgets.QLabel(_load_comfyui_dir() or ("Не подключена" if is_ru else "Not connected"))
+        c_pl.setWordWrap(True)
+        c_pl.setStyleSheet("color: #9ecbff; font-family: monospace;")
+        c_gl.addWidget(c_pl)
+        def _set_comfy_dir(nd: str):
+            _write_config({"comfyui_dir": nd})
+            c_pl.setText(nd or ("Не подключена" if is_ru else "Not connected"))
+            self.refresh_models()
+            self.refresh_components()
+            self._auto_select_components()
+        b_c_chg = self._btn("📂 Выбрать папку ComfyUI…" if is_ru else "📂 Select ComfyUI folder…",
+                            lambda: (d := QtWidgets.QFileDialog.getExistingDirectory(dlg, "ComfyUI", _load_comfyui_dir() or HOME)) and _set_comfy_dir(d))
+        b_c_clr = self._btn("✕ Отключить" if is_ru else "✕ Disconnect", lambda: _set_comfy_dir(""))
+        c_gl.addWidget(self._row(b_c_chg, b_c_clr))
+        lay.addWidget(c_gb)
+
         dev_box = QtWidgets.QGroupBox("Устройство вычислений" if is_ru else "Compute device")
         dev_lay = QtWidgets.QHBoxLayout(dev_box)
         b_gpu = self._btn("⚡ Авто (GPU)" if is_ru else "⚡ Auto (GPU)")
@@ -3565,6 +3771,62 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "btn_del_preset"):
             cur_u = 0 <= target_idx < len(self._all_presets) and bool(self._all_presets[target_idx].get("_user"))
             self.btn_del_preset.setVisible(cur_u)
+
+    def _enhance_prompt(self) -> None:
+        is_ru = get_lang() == "ru"
+        raw = self.prompt_edit.toPlainText().strip()
+        if not raw:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Сначала введите краткую идею промпта." if is_ru else "Enter a brief prompt idea first.")
+            return
+        m_low = self.model_combo.currentText().lower()
+        is_edit = self.btn_edit.isChecked()
+        is_modern = any(k in m_low for k in ("fibo2", "flux", "qwen", "ideogram", "z_image", "z-image", "krea2", "krea-2", "iris-3b", "iris_3b", "minimax"))
+        has_cyr = bool(re.search(r"[А-Яа-яЁё]", raw))
+
+        if is_edit:
+            if "fibo2" in m_low or "qwen" in m_low or "flux" in m_low or "minimax" in m_low:
+                addon = (
+                    ", при этом полностью сохранить черты лица, возраст, выражение, позу, одежду и естественное освещение исходного снимка без искажений и «пластиковой» кожи"
+                    if has_cyr else
+                    ", while strictly preserving the exact facial identity, age, expression, pose, clothing, and natural lighting of the original image with realistic textures and no artifacts"
+                )
+            else:
+                addon = (
+                    ", аккуратно сохраняя исходную композицию и детали, естественный свет, высокая детализация"
+                    if has_cyr else
+                    ", preserving original composition and identity, natural lighting, high detail, clean textures"
+                )
+        else:
+            if not is_modern:
+                addon = (
+                    ", профессиональная фотография, мягкий студийный свет, высокая детализация, чёткий фокус, естественные цвета"
+                    if has_cyr else
+                    ", masterpiece, best quality, highly detailed, sharp focus, professional lighting, rich natural colors"
+                )
+                if not self.neg_prompt_edit.text().strip():
+                    self.neg_prompt_edit.setText("blurry, low quality, worst quality, deformed, ugly, artifacts, watermark, text")
+            elif "krea" in m_low:
+                addon = (
+                    ", естественное киношное освещение, живая текстура кожи с порами, съёмка на 35мм объектив, мягкая глубина резкости, без пластикового эффекта"
+                    if has_cyr else
+                    ", natural cinematic daylight, authentic skin texture with visible pores, shot on 35mm lens, shallow depth of field, realistic film grain, no plastic sheen"
+                )
+            elif "ideogram" in m_low:
+                addon = (
+                    ", выверенная графическая композиция, чёткая типографика без опечаток, сбалансированный свет, студийное качество"
+                    if has_cyr else
+                    ", balanced editorial composition, crisp legible typography with zero spelling errors, clean studio lighting, sharp focus"
+                )
+            else:
+                addon = (
+                    ", фотореалистичная съёмка, мягкое направленное освещение, естественные цвета и фактуры материалов, высокая детализация, чистый кадр"
+                    if has_cyr else
+                    ", photorealistic editorial photography, soft directional natural lighting, authentic material textures and colors, crisp focus, shallow depth of field"
+                )
+
+        if addon.strip(", ").lower()[:28] not in raw.lower():
+            self.prompt_edit.setPlainText(raw.rstrip(" ,.") + addon)
+            self.statusBar().showMessage("Промпт улучшен под выбранную модель" if is_ru else "Prompt enhanced for selected model", 3500)
 
     def _save_user_preset(self) -> None:
         is_ru = get_lang() == "ru"
@@ -4056,6 +4318,7 @@ def apply_style(app: QtWidgets.QApplication, theme: str | None = None) -> None:
                .replace("#b3141b", "#2d5785")
                .replace("#3a1214", "#4a5d73").replace("#1c1e23", "#686868").replace("#26282e", "#5c5c5c").replace("#5c6066", "#b8b8b8").replace("#5a2326", "#4b627a").replace("#b8898c", "#c8d4e0").replace("#2b303b", "#666666").replace("#343a46", "#5c5c5c").replace("#8b95a5", "#c8c8c8")
         )
+        qss += "\nQPlainTextEdit:focus, QTextEdit:focus, QLineEdit:focus { border: 2px solid #5aa2f0; background: #666666; }"
     app.setStyleSheet(qss.replace("__CHECK_ICON__", _ensure_check_icon()))
 
 
